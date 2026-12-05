@@ -3,7 +3,7 @@
 You are in this runtime when `T3CODE_THREAD_ID` is not set: a plain terminal session of any agent, opened on this repository.
 The records, the scripts and every rule in `AGENTS.md` work the same; only launch, wait, read and steer change.
 Start the coordinator with `COORD_ROLE=coordinator` in its environment, so the guard checks that session and no other.
-Nothing on this page has been exercised end to end by an agent (trial A11); `scripts/dispatch.sh launch` and `scripts/live.sh` are covered by tests.
+Trial A11 ran the `t3` command and a headless `claude -p` launch end to end (`docs/trial-plan.md`); the tmux path is not exercised, and `scripts/dispatch.sh launch` and `scripts/live.sh` are covered by tests.
 
 ## Headless agents: `dispatch.sh launch`
 
@@ -30,7 +30,7 @@ The developer works on several tasks at once, so each sub-coordinator that the d
 ## The T3 Code server is running, from outside
 
 The `t3` command reaches the same threads from a terminal (`t3 status` checks it): `t3 thread start <project id or path> - --provider <instance> --model <model> --title "<title>" --json < <message-file>` launches, `t3 thread show <id> --json --messages <n>` reads, `t3 thread send <id> - < <message-file>` queues a message as the thread's next run, `t3 thread list --project <id or path> --json` lists one project's top-level threads.
-It has no effort flag: the thread takes the project's default model and effort, so set that first and record the effort you verified.
+In a project with no default model, `--provider <instance> --model <model>` is required (the call fails at once without them). It has no effort flag: the thread takes the provider's default effort, so record the effort you verified. `--wait --json` blocks until the run ends and prints its `reply`.
 Nothing launched this way wakes the coordinator.
 
 ## Showing what runs

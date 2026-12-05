@@ -22,6 +22,7 @@ Put every open decision in one message, each with what the script found and your
 - **Launch templates.** A provider whose `launch` column is `-` cannot be started by `dispatch.sh launch` in a plain terminal; propose the template from its `--help`, never a guessed flag.
 - **The reaper.** Whether to install the one scheduled job: `scripts/reap.sh install` (on Linux it prints the cron line to add), `scripts/reap.sh --dry-run` first to show what it would do, `scripts/reap.sh uninstall` to remove it. Its ages and limits are in `config/health.conf`. Never install it without the person's yes.
 - **What a scope accepts.** Only when the routing table has a scope other than the ones in `config/scopes.example.tsv`: which account kinds `.private/config/scopes.tsv` should let in.
+- **Records off the machine.** Where `scripts/backup.sh` writes its archive of `.private/`: a local folder (a mounted disk, or a folder a sync client already uploads), and a recipient to encrypt to (a `gpg` key id, or an `age1…` key when `age` is installed). Never pick the folder or the key yourself.
 - **The private terms.** Only while the script asks for them: it stops once the list holds a term it did not discover itself. The script seeded what it could discover and never printed it. Ask for what it cannot know: the company's names, people, repository names, internal hosts and the ticket prefix. They go one per line into `.private/sensitive-terms.txt`.
 
 Do not show the seeded terms back, and do not read company code to find terms.
@@ -34,6 +35,11 @@ A provider nobody tuned needs only a `default` row in `.private/config/models.ts
 A local model is a provider of kind `local`: an agent program pointed at a server on this machine. A loaded model holds memory: it is the `local-models` row of `config/resources.tsv`.
 If the runtime can list its own providers, models and effort names, compare them with `providers.tsv` and mention a difference in the same reply; the account column stays the person's.
 
+### Backups
+
+`.private/config/backup.conf` holds `destination=<absolute folder>` (required, outside `.private/`), `recipient=<key>`, and any number of `exclude=<tar pattern>` lines (`node_modules` is always left out; recorded videos are the bulk of the folder, so `exclude=*.mp4` is the usual one).
+`scripts/backup.sh` writes `coordinator-private-<date>.tar.gz.gpg` (or `.age`) there and sends nothing anywhere else. Without a destination it prints how to set one and exits 1; without a recipient it refuses to write a plain archive unless run with `--plain`. Running it on a schedule is the person's choice, like the reaper.
+
 ## 4. Say what is lost
 
-On a wiped machine, say once that `.private/` was not restored: task records, handoffs, the board and the local tables start empty, and tickets and merge requests remain the record of earlier work.
+On a wiped machine, ask whether a `backup.sh` archive exists; restoring is `tar -xzf` of the decrypted archive in the coordinator's folder. Without one, say once that `.private/` was not restored: task records, handoffs, the board and the local tables start empty, and tickets and merge requests remain the record of earlier work.

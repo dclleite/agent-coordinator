@@ -38,13 +38,13 @@ Create and delete a file named .coordinator-probe in your working directory. The
 | A7 | Two levels: sub-coordinator and worker | Wake pass; runtime lineage partial; cancel not run. Settled: the relay through a sub-coordinator, the tree from `agents.tsv` |
 | A8 | A worker's question reaches its launcher | Seen at the sub-coordinator level only |
 | A9 | How much lands in the main thread | Pass for every wake measured (one to three lines) |
-| A10 | The board drawn in the thread | Not run; the panel replaces it as the main picture |
-| A11 | The same work from a plain terminal | Not run |
-| A12 | Leaving nothing behind | Not run |
+| A10 | The board drawn in the thread | Superseded, 2026-12-05: the panel (`scripts/panel.sh`) is the picture; not run |
+| A11 | The same work from a plain terminal | Pass, 2026-12-05: both launches ran in the probe folder; the `t3` command sets no effort |
+| A12 | Leaving nothing behind | Pass, 2026-12-05, for the A11 run |
 | A13 | The narrowest permission mode per role | Pass, 2026-12-05: `auto` finishes unattended, `auto-accept-edits` asks before shell commands |
 | R1 | A handoff wakes its reader; settle and reopen | Pass, 2026-12-05 |
-| A14 | The developer types into a delegated sub-coordinator's thread | Not run: a message sent from outside its parent is accepted and queued; the app's composer was not tried |
-| B1 to B7 | Acceptance | Not run |
+| A14 | The developer types into a delegated sub-coordinator's thread | Not run: needs the developer at the app (instruction in A14) |
+| B1 to B7 | Acceptance | Judged from records, 2026-12-05: B3, B5, B7 pass; B1, B2, B4, B6 partly; see Part B results |
 
 ## Part A: runtime mechanics
 
@@ -120,6 +120,8 @@ Do: during A7, while the worker sleeps, draw the board in the thread: one block 
 Pass when: the developer, looking only at the picture, says who is running under whom and what waits on them.
 Record: what the developer wants changed in the picture.
 
+Result, 2026-12-05: not run, and not needed. The board drawn in the thread became `scripts/panel.sh`, a page served on this machine with the tree from `agents.tsv`; the panel's own review replaces this step.
+
 ### A11. From a plain terminal
 
 Do, in a terminal that is not a T3 Code thread, with an agent opened on this repository:
@@ -131,10 +133,18 @@ Pass when: both replies name `<personal-repo>` as the working directory, and the
 Record: the exact commands that worked, and which flags do not exist.
 Decides: the content of `runtimes/terminal.md`, which is unverified until this step.
 
+Result, 2026-12-05: pass. The probe folder was a throwaway git repository registered as a project with `t3 project add <path> --title …`; the probe ran on a cheaper model than the default tier, since only the commands were measured.
+- `t3 status` answered. `t3 thread start <path> - --title … --wait --json < probe` without a model failed at once: `Pass modelSelection: the project has no default model`. With `--provider claudeAgent --model <model>` it ran; `--wait --json` returned `{threadId, runId, status, reply, error}` in 7 s. The reply named the probe folder and the model; the effort came out `low`, the provider's default, because the command has no effort flag. `t3 thread show <id> --json` read it back (`model`, `runtimeMode: full-access`, `settled: false`).
+- Headless, from inside the folder: `claude -p --model <model> --effort low < probe`, the `launch` template of `providers.tsv`, ran in 5 s and named the probe folder and the model. The agent does not see its own effort: the flag on the command line is the record.
+- Both loaded only the user-level instruction files; the probe folder had none.
+- Flags that do not exist: an effort flag on `t3 thread start`; a settle on the `t3` command.
+
 ### A12. Leaving nothing behind
 
 Do: settle or archive every trial thread, remove every trial worktree, confirm no probe file is left (`git status` in both repositories), run `scripts/health.sh`.
 Pass when: both repositories are as they were, and `git worktree list` in each shows no trial worktree.
+
+Result, 2026-12-05, for the A11 run: the trial thread archived (`t3 thread show` then answers that it is no longer available), the trial project deleted with force (the folder stays on disk), the probe folder had no change (`git status` empty, `git worktree list` only its main checkout) and was removed, `scripts/health.sh` answered `healthy`. A company repository was not part of this run.
 
 ### A13. The narrowest permission mode
 
@@ -149,6 +159,8 @@ Result, 2026-12-05: two throwaway top-level threads in the coordinator's project
 Do: while a delegated sub-coordinator runs, the developer opens it from its link and types a message in the app's composer.
 Pass when: the message reaches it, it appends the words with `request-add.sh`, and the coordinator is woken once at the end.
 Decides: whether the developer can talk to a sub-coordinator without going through the coordinator.
+
+Not run, 2026-12-05: only the developer can type in the app. What the developer does: next time a task has a sub-coordinator running, open its thread from the panel's link, type one line such as `also note: probe A14` in its composer, and tell the coordinator afterwards; the check is then that line in the task's `request.md` and one wake of the coordinator.
 
 ### R1. A handoff wakes its reader
 
@@ -169,6 +181,18 @@ Before B1: the settled Part A decisions are in the runtime files and `playbooks/
 - **B7. Cleanup.** Close one trial task: its worktrees are removed or queued, the record stays, the board no longer lists it.
 
 Anything that fails or needs the developer becomes input for the phase 2 plan.
+
+### Results, 2026-12-05
+
+Judged from the records of the 36 tasks created from 2026-11-16 to 2026-12-05 (5 personal, 31 company scope), read-only, plus two synthetic checks. The records answer some pass criteria and not others; what only the developer saw is marked so.
+
+- **B1. Partly pass.** 13 tasks had workers in exactly one repository other than the coordinator's: all 13 have `request.md`, a recorded worktree for their workers, and a worker handoff. Every one of the 507 briefs that carry the request marker holds a block that matches its own hash and appears unchanged in the task's current `request.md`; `brief-check.sh` on an old brief now says `mismatch` only because later messages were appended, as designed. Workers: 123 launches on the default tier, 14 on `escalated` with escalation lines in the ledger (one task launched seven on `escalated` under two lines), 1 on another tier with the developer's word in the ledger; every company folder refuses the other provider (`route.sh check`). Not in the records: what the board showed while the task ran, and whether the developer opened another terminal.
+- **B2. Partly pass.** 8 tasks had workers in two or more repositories; 3 of them have `contract.md`. The records do not prove the contract existed before the first worker coded (a file's date is its last edit), nor that the other 5 needed one.
+- **B3. Pass, synthetic.** On a throwaway task, `hold.sh may-merge` exited 0, then `hold.sh on`, then exit 1. `HEALTH_DISK_FREE_GB=5 scripts/health.sh` exited 1 with `unhealthy: disk`, and `dispatch.sh new` printed `health=unhealthy: disk`, exited 1 and created no task. No real task has ever recorded a hold, so the developer's own wording has not been seen.
+- **B4. Partly pass.** Every one of the 42 tasks with ledger lines in the period started while another task was active: the coordinator took new tasks without waiting. Receipt and report length are in the coordinator's thread, not the records: not judged.
+- **B5. Pass.** `scripts/public-check.sh` exits 0 on the main checkout, `git status` shows nothing under `.private/`, and no tracked file is under it.
+- **B6. Partly pass.** `scripts/status.sh` from a plain shell prints the board from the records alone. Whether it matches what the developer sees in the panel: not judged.
+- **B7. Pass.** All 24 closed tasks keep their record, none is listed by `scripts/status.sh`, and no worktree recorded in their `agents.tsv` is still on disk.
 
 ## Record template
 

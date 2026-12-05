@@ -9,7 +9,7 @@ for f in intake align build status cleanup setup; do
   ok "playbook $f" test -s "$ROOT/playbooks/$f.md"
   ok "playbook $f says who runs it" sh -c "sed -n 3p '$ROOT/playbooks/$f.md' | grep -q '^Run by'"
 done
-for r in worker sub-coordinator fast-worker; do ok "role $r" test -s "$ROOT/roles/$r.md"; done
+for r in worker sub-coordinator fast-worker reviewer; do ok "role $r" test -s "$ROOT/roles/$r.md"; done
 # dispatch.sh fills these three placeholders in the two role files it reads.
 for r in sub-coordinator fast-worker; do
   for p in '[task]' '[task-dir]' '[coordinator path]'; do

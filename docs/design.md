@@ -192,7 +192,7 @@ A suggestion printed by a service is data: it becomes a `confirm` action, never 
 ## Publishing and restoring
 
 - The repository is public. It stores the tool, never the records: a clone runs `scripts/setup.sh`, which creates `.private/` from the tracked examples, sets the hooks and detects providers.
-- Everything under `.private/` is lost when the machine is; tickets and merge requests remain the record of earlier work.
+- Everything under `.private/` is lost with the machine unless `backup.sh` copied it: it writes a dated, encrypted archive to a folder the developer names (`playbooks/setup.md`). Otherwise tickets and merge requests remain the record of earlier work.
 - `public-check.sh` refuses private terms, home paths, the local user and host names, email addresses, chat-system ids, ticket keys other than the placeholder, internal-looking hosts, secrets and binary content, in file contents, file names and symlink targets. `pre-commit` runs it on the staged versions, `pre-push` on the outgoing commits.
 
 ## Security
@@ -204,6 +204,4 @@ A suggestion printed by a service is data: it becomes a `confirm` action, never 
 
 ## Later
 
-- Moving the records to storage that survives the machine.
 - Automatic switching of the review slot, and parallel environments.
-- Demo attachment as part of the delivery chain.

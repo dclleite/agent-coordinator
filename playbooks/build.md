@@ -45,8 +45,10 @@ Dependent parts follow `contract.md`: the side that defines the interface starts
 ## Review, demo, watch
 
 These run inside the task, with the repository's delivery skills, by the agent that owns the step: a reviewer worker for the review, the worker that opened a merge request for its watch.
+A reviewer is launched like any worker (steps 1 to 6 above) with its context from `roles/reviewer.md` and recorded with the role `reviewer`; its findings come back in its handoff, never as comments on the merge request before gate two.
 The review environment is one slot shared by every task (`docs/design.md`, Review slot): `scripts/slot.sh take <task-dir> "<what>"` before the environment switches to this task (a refusal names the holder: wait for it), a ledger line, and `scripts/slot.sh give <task-dir>` when done.
 Nothing public before gate two; every merge step runs `scripts/hold.sh may-merge <task-dir>` first.
+The demo is recorded before gate two and shown to the developer there. After the developer's look, the worker that owns the merge request attaches the recorded video to it, with the repository's delivery skills, as part of making the merge request public; never before.
 
 ## Your handoff
 
