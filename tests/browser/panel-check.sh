@@ -68,6 +68,8 @@ trap '"$S"/panel.sh stop >/dev/null 2>&1
   [ -z "$browser_name" ] || PATH="$ORIG_PATH" "$S"/browser.sh profile-rm "$browser_name" >/dev/null 2>&1
   _finish' EXIT
 
+# Links into the runtime, from the environment and the main thread on record.
+echo T3_ENVIRONMENT=env-1 > "$COORD_DATA/config/t3.conf"; echo main-thr > "$COORD_DATA/coordinator-thread"
 url=$($S/panel.sh start) || { echo "FAIL: the panel did not start"; exit 1; }
 pid=$(cat "$P/pid")
 
@@ -98,6 +100,10 @@ await step('the rail', async () => {
   await pick("company/ACME-8-handoff");
   r.handoffDecide = await page.evaluate(() => document.querySelector("#detail .decide .what").textContent);
   r.copyButton = await has('#detail [data-fk="copy:company/ACME-8-handoff"]');
+  r.openLink = await page.evaluate(() => { const a = document.querySelector('#detail [data-fk="open:company/ACME-8-handoff"]'); return a ? a.className + " " + a.getAttribute("href") + " " + a.textContent : ""; });
+  r.copyClass = await page.evaluate(() => document.querySelector('#detail [data-fk="copy:company/ACME-8-handoff"]').className);
+  await pick("company/ACME-1-alpha");
+  r.agentLink = await page.evaluate(() => { const a = document.querySelector("#detail .ag-open"); return a ? a.getAttribute("href") + " " + a.textContent : ""; });
   await click('[data-fk="fold:rail-stale"]');
   await pick("company/ACME-9-still");
   r.stillPill = await page.evaluate(() => { const p = document.querySelector("#detail .pill.idle"); return p ? p.className + ":" + p.textContent : ""; });
@@ -219,6 +225,9 @@ eq "the rail groups each task once by what it asks" "Your decisions 2|Running 1|
 eq "a decision says what to decide, in the record's words" "Pick a fix" "$(v alphaWhat)"
 eq "a decision that only says developer takes its handoff's words" "Choose the color of the banner." "$(v handoffWhat)"
 eq "and shows them in full on the right, with the copy button" "Choose the color of the banner. true" "$(v handoffDecide) $(v copyButton)"
+eq "the decision opens the main thread in the app, first" "btn primary t3code://threads/env-1/main-thr Open the conversation" "$(v openLink)"
+eq "copying the reference is the second button" "btn" "$(v copyClass)"
+eq "an agent row opens its own thread" "t3code://threads/env-1/thr_sub open" "$(v agentLink)"
 eq "a task still for 20 days is folded with the stale ones, its age marked" "row idle age old true" "$(v stillRow)"
 eq "its detail says how long it has been still" "pill idle old:idle 20 days" "$(v stillPill)"
 eq "a degraded service with a stalled loop is in Needs you, in hours and minutes" true "$(v stalledInNeedsYou)"

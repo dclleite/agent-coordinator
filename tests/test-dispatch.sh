@@ -18,7 +18,7 @@ ok "brief verifies" $S/brief-check.sh "$D" "$B"
 eq "role" sub-coordinator "$(val role "$out")"
 eq "provider" codex "$(val provider "$out")"
 eq "model from the table" "$(cut -f1 <<< "$($S/model.sh codex default)")" "$(val model "$out")"
-eq "title" "blog-post · sub-coordinator · coord" "$(val title "$out")"
+eq "title names the brief, never the folder" "blog-post · sub-coordinator · brief 01" "$(val title "$out")"
 eq "launch message" "Your brief is the file $B. Read it whole before anything else, run $FIX/scripts/brief-check.sh $D $B and stop if it fails, then do what it says." "$(val message "$out")"
 ok "role placeholders filled" grep -qF "task blog-post: Blog \"post\" it's, which" "$B"
 fails 1 "no placeholder left" grep -qF '[task-dir]' "$B"
@@ -45,6 +45,17 @@ eq "still one agent" 1 "$(grep -c . "$D/agents.tsv")"
 ok "steer in the ledger" grep -q $'\tsteer\t' "$D/ledger.md"
 out=$(printf 'x\n' | $S/dispatch.sh add "$D"); fails 1 "send prepared for one thread only" $S/dispatch.sh launched "$D" thr_other
 
+# --recorded: a message another agent already appended gets a brief, and no second copy.
+n=$(grep -c '^<!-- msg ' "$D/request.md")
+out=$($S/dispatch.sh add "$D" --recorded "$n" < /dev/null)
+eq "recorded: no new message" "$n" "$(grep -c '^<!-- msg ' "$D/request.md")"
+eq "recorded: sent to the live sub-coordinator" thr_sub1 "$(val send_to "$out")"
+ok "recorded: the brief verifies" $S/brief-check.sh "$D" "$(val brief "$out")"
+ok "recorded: the brief carries that message" grep -q "^<!-- msg $n |" "$(val brief "$out")"
+fails 1 "recorded: a number not in request.md" $S/dispatch.sh add "$D" --recorded 99
+fails 2 "recorded: not a number" $S/dispatch.sh add "$D" --recorded x
+fails 2 "recorded: no --question beside it" $S/dispatch.sh add "$D" --recorded 1 --question "q"
+
 # --fast prepares a worker, not a sub-coordinator.
 out=$(printf 'push the branch\n' | $S/dispatch.sh new personal - push-it "Push it" --fast)
 F=$(val task_dir "$out")
@@ -62,7 +73,7 @@ printf 'claude\tcompany\tclaudeAgent\teffort\t-\t-\n' > "$COORD_DATA/config/prov
 printf 'codex\tpersonal\t-\t-\t-\t-\n' >> "$COORD_DATA/config/providers.tsv"
 out=$(printf 'fix it\n' | $S/dispatch.sh new company ABC-123 fix "Fix it" --repo "$CO/team/service")
 eq "company provider" "claude claudeAgent effort" "$(val provider "$out") $(val instance "$out") $(val effort_option "$out")"
-eq "title with key" "ABC-123 · sub-coordinator · coord" "$(val title "$out")"
+eq "title with key" "ABC-123 · sub-coordinator · brief 01" "$(val title "$out")"
 eq "repositories recorded" "$CO/team/service" "$(field "$(val task_dir "$out")/task.md" repositories)"
 
 # A non-default tier needs a reason, and the reason reaches the ledger.

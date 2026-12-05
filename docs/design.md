@@ -93,7 +93,7 @@ At most coordinator, sub-coordinator, worker.
 A worker may still use its own tool's native subagents inside its thread.
 
 **Who waits.** The coordinator never waits on anyone.
-Long waits belong to the agent that owns them: a sub-coordinator waits on its workers; the worker that opened a merge request watches it (review comments, pipeline, merge) with the delivery skill, inside its own thread.
+Long waits belong to the agent that owns them: a sub-coordinator owns the wait on its workers, ending its turn after a launch and woken by each worker's handoff (never also by the runtime's wait tool, which delivers the same result twice); the worker that opened a merge request watches it (review comments, pipeline, merge) with the delivery skill, inside its own thread.
 
 **Several tasks at once.** The developer may write to the coordinator, which finds the task (`dispatch.sh tasks`) and forwards; or straight into a sub-coordinator's thread, which appends the words to its own task before acting.
 

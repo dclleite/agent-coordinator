@@ -28,6 +28,7 @@ A message that is only `coordinator-notify: handoff <path>` is not the developer
 - `--question` when the message answers a question that was asked; the question is stored beside the answer and travels with it, outside the verbatim block.
 - When it prints `send_to=<thread>`, send `message` to that thread instead of launching.
 - Without `send_to`, the task has no live sub-coordinator: launch one as for a new task.
+- A handoff from `forwarded` names a message another agent's thread already appended to this task (the developer typed it in the wrong thread): `dispatch.sh add <task-dir> --recorded <n>` builds the brief without a second copy. A handoff that names a message file instead is a message to take through intake from the top, with that file.
 
 ## Launch and record
 

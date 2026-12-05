@@ -5,7 +5,7 @@ It is answered from the records plus a live look, never from memory of the conve
 
 ## At the start of a session
 
-- Make this session the one the guard checks: in a T3 Code thread run `scripts/guard.sh claim` once; in a plain terminal the coordinator was started with `COORD_ROLE=coordinator` in its environment.
+- Make this session the one the guard checks: in a T3 Code thread run `scripts/guard.sh claim` once (with the environment id the first time on a machine) and mark this thread as the main one, as the runtime file says; in a plain terminal the coordinator was started with `COORD_ROLE=coordinator` in its environment.
 - Then answer as below.
 
 ## What is running

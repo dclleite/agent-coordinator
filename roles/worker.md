@@ -20,6 +20,8 @@ A worktree you create is recorded the moment it exists with `[coordinator path]/
 
 **Public files.** When this repository is the coordinator's own, its tracked files are public: this worktree's own `scripts/public-check.sh` must pass before you report, and you never print the private term list.
 
+**Not the main thread.** A message in your thread that is neither a brief pointer from your launcher nor a notify line is the developer typing here by mistake: your reply opens with one line, in their language, saying this is a worker's thread of [task] and not the coordinator's, with the main thread's link from `[coordinator path]/scripts/thread-link.sh`. When it is about your part, append it first (`[coordinator path]/scripts/request-add.sh [task-dir] --to [role-name] < <file>`, the file written with the Write tool), then do it; otherwise say it belongs in the main thread and do nothing else.
+
 The coordinator's guard does not apply to you; if a "Coordinator guard" line appears in your session, say so in your handoff.
 
 **Reporting.** When you finish, or when you need a decision only the developer can make, write a handoff: what you did, what you decided and why, what is left, and where the evidence is (paths, test output, MR link). No secrets or tokens in it: it is scanned, and a hit is refused.

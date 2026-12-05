@@ -42,6 +42,8 @@ gone() { local i=0; while kill -0 "$1" 2>/dev/null && [ $i -lt 100 ]; do sleep 0
 
 setconf PANEL_PORT_FROM "$(free_port)"
 setconf PANEL_REFRESH_SEC 1
+# The language checks below are of auto; the shipped value (English) is checked near the end.
+setconf PANEL_LANG auto
 A=$($S/task-new.sh company ACME-1 alpha "Alpha secret title")
 for n in 1 2 3 4 5 6 7 8 9 10; do $S/ledger.sh "$A" note "line $n" >/dev/null; done
 Bt=$($S/task-new.sh company ACME-2 beta "Beta closed"); $S/task-set.sh "$Bt" stage done
@@ -85,13 +87,13 @@ else echo "listen address not checked: neither lsof nor ss"; fi
 # The page: served only for the address with the key, carries the token, holds no data.
 eq "page without the key refused" 403 "$(req GET /)"
 ok "the refusal names the command that prints the address" grep -qF 'scripts/panel.sh url' "$W/body"
-fails 1 "the refusal does not carry the token" grep -qF "$(tok)" "$W/body"
+fails 1 "the refusal does not carry the token" grep -qF -e "$(tok)" "$W/body"
 eq "page with a wrong key refused" 403 "$(req GET '/?key=nope')"
 eq "index.html without the key refused" 403 "$(req GET /index.html)"
 eq "wrong Host refused even with the key" 403 "$(req GET "/?key=$(tok)" -H "Host: rebound.example.invalid:$PORT")"
 eq "page served" 200 "$(req GET "/?key=$(tok)")"
 ok "page is HTML" grep -qi '^content-type: text/html' "$W/hdr"
-ok "page carries this start's token" grep -qF "$(tok)" "$W/body"
+ok "page carries this start's token" grep -qF -e "$(tok)" "$W/body"
 fails 1 "page holds no task data" grep -q 'Alpha secret title' "$W/body"
 ok "page cannot be framed" grep -qi "frame-ancestors 'none'" "$W/hdr"
 H=$ROOT/panel/index.html
@@ -225,7 +227,7 @@ elif check == "literals":
         keep start end block noopener noreferrer blank referrer self href http https protocol digit numeric short
         month day hour minute second maximumFractionDigits replace notRead LOW HIGH lock warn reap preview sweep
         locale lang strings scripts sh url health on off all stop restart every ago s detail tick zero other note en
-        data i18n title px disk FULL decisions other alert check clock copy needs ledger ol
+        data i18n title px disk FULL decisions other alert check clock copy chat needs ledger ol
         """.split())
     machine |= set(re.findall(r'\bid="([a-z-]+)"', page)) | set(re.findall(r'fold\("([a-z]+)"', script))
     for s in literals:
@@ -356,6 +358,19 @@ sleep 1.1; req GET /api/board -H "X-Panel-Token: $(tok)" >/dev/null
 eq "the newest handoff to the coordinator gives what the decision needs, that section only" "Pick **one** of two." "$(bj 'j["panel"]["needs"]["company/ACME-1-alpha"]')"
 eq "every open task has when its record last changed" "company/ACME-1-alpha" "$(bj '" ".join(sorted(j["panel"]["activity"]))')"
 ok "as a time with its zone" python3 -c 'import datetime,sys; datetime.datetime.fromisoformat(sys.argv[1])' "$(bj 'j["panel"]["activity"]["company/ACME-1-alpha"]')"
+# Links into the runtime: none until the environment is on record, then the main thread's and each agent's.
+$S/agent-add.sh "$A" worker claude claude-opus-5-5 medium "$FIX" - - 'thread:delegated-task:cmd%3Aa' >/dev/null
+$S/agent-add.sh "$A" worker claude claude-opus-5-5 medium "$FIX" - - pid:4242 >/dev/null
+echo main-thr > "$COORD_DATA/coordinator-thread"
+sleep 1.1; req GET /api/board -H "X-Panel-Token: $(tok)" >/dev/null
+eq "no environment: no main link" "" "$(bj 'j["panel"]["main_link"]')"
+echo T3_ENVIRONMENT=env-1 > "$COORD_DATA/config/t3.conf"
+sleep 1.1; req GET /api/board -H "X-Panel-Token: $(tok)" >/dev/null
+eq "the main link opens the desktop app on the main thread" "t3code://threads/env-1/main-thr" "$(bj 'j["panel"]["main_link"]')"
+eq "an agent's link is the one thread-link.sh builds" "$($S/thread-link.sh --app 'thread:delegated-task:cmd%3Aa')" \
+  "$(bj '[a["link"] for x in j["tasks"] for a in x["agents"] if a["thread"].startswith("thread:")][0]')"
+eq "a headless agent has no link" "" "$(bj '[a["link"] for x in j["tasks"] for a in x["agents"] if a["thread"] == "pid:4242"][0]')"
+rm -f "$COORD_DATA/config/t3.conf" "$COORD_DATA/coordinator-thread"
 # Those handoffs are read here so the inbox checks below count only their own.
 $S/report.sh >/dev/null 2>&1
 # A rebuild that fails is said, not served as current.
@@ -535,7 +550,7 @@ ok "and it held that folder" grep -q '^hold_merge: yes$' "$COORD_DATA/tasks/comp
 ok "nothing was executed" sh -c "! ls '$W/pwned' '$S/pwned' '$S/pwned2' '$COORD_DATA/pwned' '$_TMPROOT/pwned' 2>/dev/null | grep -q ."
 
 # The key never lands in a file other than the token file.
-ok "the key is in no record" sh -c "! grep -rlF '$(tok)' '$COORD_DATA' | grep -vx '$P/token' | grep -q ."
+ok "the key is in no record" sh -c "! grep -rlF -e '$(tok)' '$COORD_DATA' | grep -vx '$P/token' | grep -q ."
 
 # Every accepted request is the panel's last activity; a panel idle for twice its idle time is reaped.
 ok "last request recorded" test -s "$P/last"
@@ -628,6 +643,11 @@ $S/panel.sh stop >/dev/null; setconf PANEL_REFRESH_SEC 1
 # The private file overrides the tracked one key by key; an unknown language never starts a server.
 mkdir -p "$COORD_DATA/config"; MY=$COORD_DATA/config/panel.conf
 setconf PANEL_IDLE_MIN 1
+rm -f "$MY"; setconf PANEL_LANG "$(sed -n 's/^PANEL_LANG=//p' "$ROOT/config/panel.conf")"
+start_ok "start with the shipped language"
+eq "the shipped language is English, whatever the browser asks" en "$(page_lang 'pt-BR,pt;q=0.9')"
+$S/panel.sh stop >/dev/null
+setconf PANEL_LANG auto
 printf 'PANEL_LANG=pt-BR\n' > "$MY"
 start_ok "start with a private language"
 eq "the private language wins over the tracked auto" pt-BR "$(page_lang 'en-US,en')"

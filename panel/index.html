@@ -151,6 +151,7 @@ details.rfold[open] > summary .group::after { transform: rotate(45deg); }
 .decide .from { grid-column: 1 / -1; font-size: var(--s2); }
 .decide .from > summary { cursor: pointer; color: var(--attn); width: max-content; max-width: 100%; }
 .decide .from p { white-space: pre-line; margin: 6px 0 0; color: var(--ink-2); overflow-wrap: anywhere; }
+.decide .acts { display: flex; flex-direction: column; gap: 6px; align-items: stretch; }
 .decide .copied { grid-column: 1 / -1; font-size: var(--s1); color: var(--ink-2); margin: 0; }
 .waiting-on { font-size: var(--s3); color: var(--ink-2); overflow-wrap: anywhere; margin: 0; }
 .waiting-on .lbl { color: var(--muted); }
@@ -173,6 +174,7 @@ details.rfold[open] > summary .group::after { transform: rotate(45deg); }
 .tree > li:first-child > .ag-row { border-top: 0; }
 .ag-row .ag-role { font-weight: 600; font-size: var(--s2); }
 .ag-row .ag-sub { grid-column: 2; display: flex; flex-wrap: wrap; gap: 0 10px; font-size: var(--s1); color: var(--muted); min-width: 0; }
+.ag-row .ag-open { color: var(--acc); }
 .ag-where { font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; max-width: 100%; }
 .loops { font-size: var(--s2); color: var(--ink-2); margin: 0; }
 .timeline { list-style: none; margin: 0; padding: 0 0 0 2px; border-left: 2px solid var(--line); display: flex; flex-direction: column; gap: 12px; }
@@ -296,6 +298,7 @@ details.svc-more[open] > summary, details.svc-status[open] > summary { margin-bo
 <svg data-i="lock" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
 <svg data-i="check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>
 <svg data-i="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
+<svg data-i="chat" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
 <svg data-i="copy" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
 </div>
 <header id="bar" class="bar">
@@ -972,7 +975,13 @@ function decideBlock(x) {
   const tk = taskKey(x.dir), d = decisionOf(x);
   const box = el("div", "decide");
   add(box, add(el("div"), el("div", "k", t("decide.title")), el("p", "what" + (d.none ? " none" : ""), d.text)));
-  const copy = el("button", "btn primary"); copy.type = "button"; copy.dataset.fk = "copy:" + tk;
+  // The developer answers only in the coordinator's main thread: open it, with the task's reference to paste.
+  const main = board.panel && board.panel.main_link, acts = el("div", "acts");
+  if (main) {
+    const open = el("a", "btn primary"); open.href = main; open.dataset.fk = "open:" + tk; open.title = t("decide.openTip");
+    add(acts, add(open, icon("chat"), t("decide.open")));
+  }
+  const copy = el("button", main ? "btn" : "btn primary"); copy.type = "button"; copy.dataset.fk = "copy:" + tk;
   copy.title = t("decide.copyTip");
   add(copy, icon("copy"), t("decide.copy"));
   copy.addEventListener("click", async () => {
@@ -982,7 +991,7 @@ function decideBlock(x) {
     ui.copied = ok ? tk : "fail:" + tk; render(); focusKey("copy:" + tk);
     setTimeout(() => { if (ui.copied === tk || ui.copied === "fail:" + tk) { ui.copied = null; render(); } }, 4000);
   });
-  add(box, copy);
+  add(box, add(acts, copy));
   if (ui.copied === tk) add(box, el("p", "copied", t("decide.copied")));
   else if (ui.copied === "fail:" + tk) add(box, el("p", "copied", t("decide.copyFailed", { ref: t("decide.ref", { key: x.key, task: tk }) })));
   if (d.needs) add(box, details("from", "needs:" + tk, t("decide.fromHandoff"), (f) => add(f, el("p", null, plain(d.needs)))));
@@ -1052,6 +1061,7 @@ function tree(agents, showAll) {
     add(sub, el("span", "ag-where", [where, branch && branch !== where ? branch : ""].filter(Boolean).join(" · ") || "-"));
     if (modelOf(a) !== usual) add(sub, el("span", null, modelOf(a)));
     if (a.live) add(sub, el("span", null, t("tree.live", { state: a.live })));
+    if (a.link) { const o = el("a", "ag-open", t("tree.open")); o.href = a.link; o.title = t("tree.openTip"); o.dataset.fk = "open:" + a.thread; add(sub, o); }
     add(r, sub);
     li.appendChild(r);
     const ch = kids(a).filter((b) => !drawn.has(b) && wanted(b, new Set()));

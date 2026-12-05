@@ -27,7 +27,7 @@ Dependent parts follow `contract.md`: the side that defines the interface starts
 
 ## Wait and steer
 
-- Wait on your workers with the runtime's wait capability; never poll, never schedule a check. A wake is not a completion: the worker's handoff file is.
+- After launching, end your turn: each worker's handoff wakes you with its notify line. Do not also wait on the worker with the runtime's wait capability, which hands you the same result a second time; keep that only where the runtime file says no notify reaches you. Never poll, never schedule a check. A wake is not a completion: the worker's handoff file is.
 - A new message for one worker: append it with `scripts/request-add.sh <task-dir> --to <role-name> < message-file` (the developer's words only, the file written with the Write tool), build and check a fresh brief, and send its path to that worker's thread.
 - Do not answer a worker's question from your own guess when the answer changes what gets built: it goes into your handoff under `## Needs the developer`.
 - State changes: `scripts/agent-set.sh <task-dir> <thread-id> state waiting|done|failed|stopped`.

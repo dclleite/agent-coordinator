@@ -15,7 +15,7 @@ import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlsplit, parse_qs
+from urllib.parse import urlsplit, parse_qs, quote
 
 OUTPUT_MAX = 4000
 BODY_MAX = 16384
@@ -291,13 +291,34 @@ class Panel:
         closed, ledgers, activity, needs = self.task_extras()
         # A thread a service binding names is that service's loop, not an agent of the task that started it.
         loops = {th: name for name, s in self.services().items() for th in s["threads"]}
+        env, main = self.t3_ids()
         for x in board.get("tasks") or []:
             for ag in (x.get("agents") or []) if isinstance(x, dict) else []:
                 if isinstance(ag, dict) and ag.get("thread") in loops:
                     ag["service"] = loops[ag["thread"]]
+                if isinstance(ag, dict):
+                    ag["link"] = app_link(env, ag.get("thread"))
         board["panel"] = {"rebuilt": self.board_ok, "closed": closed, "ledgers": ledgers, "activity": activity, "needs": needs,
+                          "main_link": app_link(env, main),
                           "idle_min": self.idle / 60, "refresh_sec": self.refresh}
         return board
+
+    def t3_ids(self):
+        """This machine's T3 environment id and the coordinator's main thread id; "" for each one not on record."""
+        env = main = ""
+        try:
+            with open(os.path.join(self.data, "config", "t3.conf"), encoding="utf-8") as f:
+                for line in f:
+                    if line.startswith("T3_ENVIRONMENT="):
+                        env = line.split("=", 1)[1].strip()
+        except OSError:
+            pass
+        try:
+            with open(os.path.join(self.data, "coordinator-thread"), encoding="utf-8") as f:
+                main = f.readline().strip()
+        except OSError:
+            pass
+        return env, main
 
     def task_extras(self):
         """Closed tasks, newest first; and per open task, keyed scope/folder: its ledger tail, when its record last
@@ -684,6 +705,13 @@ class Server(ThreadingHTTPServer):
         # HTTPServer's own bind looks the host name up, which can hang for seconds without DNS.
         socketserver.TCPServer.server_bind(self)
         self.server_name, self.server_port = "127.0.0.1", self.server_address[1]
+
+
+def app_link(env, thread):
+    """The link a browser hands to the desktop app, as scripts/thread-link.sh --app builds it; "" when it cannot be built."""
+    if not env or not isinstance(thread, str) or not thread or thread == "-" or thread.startswith("pid:"):
+        return ""
+    return "t3code://threads/%s/%s" % (quote(env, safe=""), quote(thread, safe=""))
 
 
 def ledger_tail(path, n):

@@ -36,6 +36,20 @@ t3_cmd() {
   [ -n "$t" ] && [ -x "$t" ] && echo "$t"
 }
 
+# t3_environment: this machine's T3 environment id from .private/config/t3.conf, or nothing.
+t3_environment() {
+  [ -f "$DATA/config/t3.conf" ] || return 0
+  awk -F= '$1=="T3_ENVIRONMENT" { v = substr($0, index($0, "=") + 1) } END { print v }' "$DATA/config/t3.conf"
+}
+
+# uri_segment <text>: percent-encodes every byte but A-Z a-z 0-9 - _ . ~ (a thread id holds ':' and '%').
+uri_segment() {
+  printf '%s' "$1" | LC_ALL=C od -An -v -tx1 | LC_ALL=C awk '{ for (i = 1; i <= NF; i++) {
+    c = $i; n = index("0123456789abcdef", substr(c, 1, 1)) * 16 + index("0123456789abcdef", substr(c, 2, 1)) - 17
+    if ((n >= 48 && n <= 57) || (n >= 65 && n <= 90) || (n >= 97 && n <= 122) || n == 45 || n == 95 || n == 46 || n == 126)
+      printf "%c", n; else printf "%%%s", toupper(c) } }'
+}
+
 # path_hint <path>: one line saying a command was found outside PATH, with the line that puts it on PATH.
 path_hint() {
   local d=${1%/*}

@@ -1,6 +1,7 @@
 #!/bin/bash
 # dispatch.sh new <scope> <KEY|-> <slug> "<title>" [--fast] [--repo <path>] [--context <file>] [--tier <tier> [--developer-said]] < message
 # dispatch.sh add <task-dir> [--to <addressee>] [--question "<text>"] [--context <file>] < message
+# dispatch.sh add <task-dir> --recorded <n> [--context <file>]   (msg <n> is already in request.md: brief only)
 # dispatch.sh launched <task-dir> <thread-id>
 # dispatch.sh tasks [<text>]
 # dispatch.sh launch <task-dir>
@@ -10,6 +11,7 @@ set -u
 TOOLS=${COORD_TOOLS:-$SCRIPTS}
 usage="usage: dispatch.sh new <scope> <KEY|-> <slug> <title> [--fast] [--repo <path>] [--context <file>] [--tier <tier> [--developer-said]] < message
        dispatch.sh add <task-dir> [--to <addressee>] [--question <text>] [--context <file>] < message
+       dispatch.sh add <task-dir> --recorded <n> [--context <file>]
        dispatch.sh launched <task-dir> <thread-id>
        dispatch.sh tasks [<text>]
        dispatch.sh launch <task-dir>"
@@ -86,7 +88,8 @@ prepare() {
   if [ "$role" = sub-coordinator ]; then brief=$dir/briefs/$nn-sub-coordinator.md; else brief=$dir/briefs/$nn-fast-worker.md; fi
   "$SCRIPTS/brief-build.sh" --for "$provider" "$dir" "$ctx" > "$brief" || { rm -f "$brief"; die 1 "brief not built"; }
   "$SCRIPTS/brief-check.sh" "$dir" "$brief" || { rm -f "$brief"; die 1 "brief does not verify: nothing to send"; }
-  title="$name · $role · $(basename "$ROOT")"
+  # Never the folder's name: "<task> · sub-coordinator · coordinator" read as the coordinator's own thread.
+  title="$name · $role · brief $nn"
   msg="Your brief is the file $brief. Read it whole before anything else, run $ROOT/scripts/brief-check.sh $dir $brief and stop if it fails, then do what it says."
   local tmp; tmp=$(mktemp "$dir/.dispatch.XXXXXX") || die 1 "cannot write in $dir"
   printf 'role=%s\nprovider=%s\nmodel=%s\neffort=%s\nbrief=%s\nsend_to=%s\n' \
@@ -206,17 +209,24 @@ case "$cmd" in
     [ $# -ge 1 ] || die 2 "$usage"
     dir=$1; shift
     task_dir "$dir"
-    to="" question="" ctx=""
+    to="" question="" ctx="" recorded=""
     while [ $# -gt 0 ]; do
       case "$1" in
-        --to|--question|--context)
+        --to|--question|--context|--recorded)
           [ $# -ge 2 ] || die 2 "$1 needs a value"
-          case "$1" in --to) to=$2 ;; --question) question=$2 ;; --context) ctx=$2 ;; esac; shift 2 ;;
+          case "$1" in --to) to=$2 ;; --question) question=$2 ;; --context) ctx=$2 ;; --recorded) recorded=$2 ;; esac; shift 2 ;;
         *) die 2 "unknown option '$1'" ;;
       esac
     done
     [ -z "$ctx" ] || [ -f "$ctx" ] || die 2 "context file not found: $ctx"
-    read_message
+    # A message another agent already appended (one typed into the wrong thread): a second append would duplicate it.
+    if [ -n "$recorded" ]; then
+      [ -z "$to$question" ] || die 2 "--recorded takes no --to or --question: the message is already recorded"
+      [[ "$recorded" =~ ^[1-9][0-9]*$ ]] || die 2 "--recorded needs a message number"
+      grep -q "^<!-- msg $recorded |" "$dir/request.md" 2>/dev/null || die 1 "msg $recorded is not in $dir/request.md"
+    else
+      read_message
+    fi
     healthy
     sub_row "$dir"
     # The sub-coordinator runs in the coordinator's folder: records made since its launch may refuse its account.
@@ -238,7 +248,7 @@ case "$cmd" in
     set -- "$dir"
     [ -z "$to" ] || set -- "$@" --to "$to"
     [ -z "$question" ] || set -- "$@" --question "$question"
-    "$SCRIPTS/request-add.sh" "$@" < "$MSG" >/dev/null || exit $?
+    [ -n "$recorded" ] || "$SCRIPTS/request-add.sh" "$@" < "$MSG" >/dev/null || exit $?
     prepare "$dir" sub-coordinator "$provider" "$MODEL" "$EFFORT" "$SUB_THREAD" "$ctx"
     COMPLETE=1 ;;
   launched)

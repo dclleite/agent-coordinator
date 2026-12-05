@@ -85,7 +85,7 @@ eq "a subagent of the coordinator is not the coordinator" "" "$(raw s a1 | COORD
 
 # Claimed thread: the coordinator is recognized by its thread id, every other thread passes.
 fails 2 "claim needs a thread id" "$G" claim
-eq "claim prints the id" "coordinator-thread=thread:abc" "$(T3CODE_THREAD_ID=thread:abc "$G" claim)"
+eq "claim prints the id, and the missing environment" "coordinator-thread=thread:abc|no T3 environment on record: run guard.sh claim <environmentId from the runtime> once on this machine" "$(T3CODE_THREAD_ID=thread:abc "$G" claim | paste -sd'|' -)"
 eq "claim writes the file" "thread:abc" "$(cat "$COORD_DATA/coordinator-thread")"
 ok "claimed thread is guarded" blocked "$(T3CODE_THREAD_ID=thread:abc hook Bash "$(bash_in 'git push')")"
 eq "another thread is not" "" "$(T3CODE_THREAD_ID=thread:other hook Bash "$(bash_in 'git push')")"
@@ -179,6 +179,11 @@ fails 2 "replay takes no argument" "$G" replay x
 printf 'thread:old\n' > "$COORD_DATA/coordinator-thread"
 D=$COORD_DATA/tasks/personal/t1; mkdir -p "$D"
 printf 'sub-coordinator\tc\tm\tmedium\t/r\t-\t-\tthr_s\t-\tthread:old\trunning\nworker\tc\tm\tlow\t/r\t-\t-\tthr_w\t-\tthread:old\tdone\nworker\tc\tm\tlow\t/r\t-\t-\tthr_x\t-\tthread:else\twaiting\n' > "$D/agents.tsv"
-out=$(T3CODE_THREAD_ID=thread:new "$G" claim)
-eq "claim lists running children of the previous thread" "coordinator-thread=thread:new|under the previous thread: $D sub-coordinator thr_s (running)" "$(printf '%s\n' "$out" | paste -sd'|' -)"
-eq "claim again on the same thread lists nothing" "coordinator-thread=thread:new" "$(T3CODE_THREAD_ID=thread:new "$G" claim)"
+out=$(T3CODE_THREAD_ID=thread:new "$G" claim env-1)
+eq "claim lists running children of the previous thread" "coordinator-thread=thread:new|main_link=t3-thread://v2/env-1/thread:new|under the previous thread: $D sub-coordinator thr_s (running)" "$(printf '%s\n' "$out" | paste -sd'|' -)"
+eq "claim again on the same thread lists nothing" "coordinator-thread=thread:new|main_link=t3-thread://v2/env-1/thread:new" "$(T3CODE_THREAD_ID=thread:new "$G" claim | paste -sd'|' -)"
+eq "the environment is kept in the private config" "T3_ENVIRONMENT=env-1" "$(cat "$COORD_DATA/config/t3.conf")"
+fails 2 "claim refuses an environment id with a slash" env T3CODE_THREAD_ID=thread:new "$G" claim 'a/b'
+echo "OTHER=1" >> "$COORD_DATA/config/t3.conf"
+T3CODE_THREAD_ID=thread:new "$G" claim env-2 >/dev/null
+eq "a second environment replaces the first, other keys kept" "OTHER=1|T3_ENVIRONMENT=env-2" "$(paste -sd'|' - < "$COORD_DATA/config/t3.conf")"

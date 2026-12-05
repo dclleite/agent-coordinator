@@ -19,12 +19,21 @@ fi
 . "$(dirname "$0")/lib.sh"
 
 if [ "${1:-}" = claim ]; then
-  [ $# -eq 1 ] || die 2 "usage: guard.sh claim"
+  [ $# -le 2 ] || die 2 "usage: guard.sh claim [<t3-environment-id>]"
   [ -n "$_thread" ] || die 2 "no thread id: neither T3CODE_THREAD_ID nor CLAUDE_CODE_SESSION_ID is set"
   [ -d "$DATA" ] || die 2 "no data folder: $DATA"
+  if [ $# -eq 2 ]; then
+    [[ "$2" =~ ^[A-Za-z0-9-]+$ ]] || die 2 "not an environment id: $2"
+    mkdir -p "$DATA/config"
+    { [ ! -f "$DATA/config/t3.conf" ] || grep -v '^T3_ENVIRONMENT=' "$DATA/config/t3.conf"; echo "T3_ENVIRONMENT=$2"; } > "$DATA/config/.t3.conf.new" &&
+      mv "$DATA/config/.t3.conf.new" "$DATA/config/t3.conf"
+  fi
   prev=; [ -f "$DATA/coordinator-thread" ] && read -r prev < "$DATA/coordinator-thread"
   printf '%s\n' "$_thread" > "$DATA/coordinator-thread"
   echo "coordinator-thread=$_thread"
+  # Children quote this link to send the developer back here; the panel builds its "open" links from the same two ids.
+  if link=$("$SCRIPTS/thread-link.sh" "$_thread" 2>/dev/null); then echo "main_link=$link"
+  elif [ -n "${T3CODE_THREAD_ID:-}" ]; then echo "no T3 environment on record: run guard.sh claim <environmentId from the runtime> once on this machine"; fi
   # Their handoffs now wake the new thread (handoff-write.sh reads the file), but the runtime still reports to the old one.
   if [ -n "$prev" ] && [ "$prev" != "$_thread" ]; then
     for a in "$DATA"/tasks/*/*/agents.tsv; do

@@ -43,7 +43,8 @@ Create and delete a file named .coordinator-probe in your working directory. The
 | A12 | Leaving nothing behind | Pass, 2026-12-05, for the A11 run |
 | A13 | The narrowest permission mode per role | Pass, 2026-12-05: `auto` finishes unattended, `auto-accept-edits` asks before shell commands |
 | R1 | A handoff wakes its reader; settle and reopen | Pass, 2026-12-05 |
-| A14 | The developer types into a delegated sub-coordinator's thread | Not run: needs the developer at the app (instruction in A14) |
+| A14 | The developer types into a delegated sub-coordinator's thread | Seen in real use, 2026-12-05: the messages arrived and were acted on, one was never recorded, and the developer believed it was the main thread; see A14 |
+| R2 | Titles and links that tell threads apart | Rename pass, 2026-12-05; sidebar and pin rendering not seen; see R2 |
 | B1 to B7 | Acceptance | Judged from records, 2026-12-05: B3, B5, B7 pass; B1, B2, B4, B6 partly; see Part B results |
 
 ## Part A: runtime mechanics
@@ -162,11 +163,19 @@ Decides: whether the developer can talk to a sub-coordinator without going throu
 
 Not run, 2026-12-05: only the developer can type in the app. What the developer does: next time a task has a sub-coordinator running, open its thread from the panel's link, type one line such as `also note: probe A14` in its composer, and tell the coordinator afterwards; the check is then that line in the task's `request.md` and one wake of the coordinator.
 
+Seen in real use, 2026-12-05: the developer typed several messages into a sub-coordinator's thread whose task had already closed, believing it was the coordinator's. Each reached the thread and started a run there; the thread kept one title, `<task> · sub-coordinator · coordinator`, for its 30 runs. One message about another task was worked there and never appended to any `request.md` until an audit found it. What changed: titles never end in the folder's name, a child's reply names its thread and links the main one, and a message for another task, or any after the task closed, goes to that task (`roles/sub-coordinator.md`).
+
 ### R1. A handoff wakes its reader
 
 Do: a throwaway task with two rows in `agents.tsv`, a receiver thread recorded as the sub-coordinator and a sender thread recorded as its worker, both launched with `t3_thread_launch` and idle. The sender runs `handoff-write.sh <task> trial sub-coordinator` and settles its own thread. Then the receiver is settled and a second handoff is written for it.
 Pass when: the receiver gets a new turn whose message is the notify line, `notify-check.sh` accepts it, the sender ends settled, and the settled receiver comes back on the second notify.
 Result, 2026-12-05: pass on every point. The receiver's turn started 4 s after the write; the notify message carries no sender thread (it comes from the command line). The sender's settle applied at the end of its turn. The settled receiver showed `settled: false` and `running` 2 s after the second write. Not tried here: the coordinator direction against the real coordinator thread (covered by `tests/test-notify.sh` with a fake runtime).
+
+### R2. Titles and links
+
+Do: a throwaway idle thread launched with `t3_thread_launch` in the coordinator's project; `t3_thread_update` `rename`, `t3_thread_organize` `pin`, then `t3_thread_list` filtered by title; then unpin and archive it. Read the metadata of a delegated sub-coordinator with many runs, and of the main thread.
+Pass when: the new title is what the runtime returns, and a delegated child's later runs are runs of the same thread.
+Result, 2026-12-05: rename pass, the list returned the new title at once. Pin answered with a sequence number only; no read returns a pinned flag, so where a pinned thread sits in the sidebar is not seen. A delegated child with 30 runs kept one `threadId`, `runCount: 30`, `parentThreadId` the main thread, `relationshipToParent: "subagent"`: a new run adds no sidebar node, so the title is the only thing that tells runs apart. Links: `t3-thread://v2/<environment>/<thread>` (the tool results' form) is matched only by the app's chat renderer; the desktop app registers `t3code:` and maps `t3code://threads/<environment>/<thread>` to the thread's page (read from its link parser, not clicked, so as not to move the developer's open app).
 
 ## Part B: acceptance
 
