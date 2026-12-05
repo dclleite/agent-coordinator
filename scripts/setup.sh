@@ -144,6 +144,10 @@ if [ -f "$prov" ]; then
 else
   decide "which providers you use and the account each is signed in with: write $prov"
 fi
+# Optional: verify.sh reads only the hosts listed there, so the example rows check nothing.
+vt=$DATA/config/verify.tsv
+[ ! -f "$vt" ] || ! grep -q 'example\.invalid' "$vt" ||
+  say "verify.sh: to check tasks against the ticket tracker and the merge-request host, replace the example rows of $vt"
 # A person's term is one setup cannot discover on this run; until the list holds one, ask for them.
 own=0
 if [ -f "$terms" ]; then

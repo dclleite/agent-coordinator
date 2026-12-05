@@ -11,8 +11,8 @@ chmod +x "$T/t3"; COORD_T3=$T/t3; FAKE_LOG=$T/log; export COORD_T3 FAKE_LOG
 sends() { grep -c '^thread send' "$FAKE_LOG" 2>/dev/null || true; }
 D=$($S/task-new.sh personal - nt "Notify"); RD=$(cd "$D" && pwd -P)
 echo coord-thr > "$COORD_DATA/coordinator-thread"
-$S/agent-add.sh "$D" sub-coordinator claude m low "$FIX" - - sub-thr coord-thr >/dev/null
-$S/agent-add.sh "$D" worker claude m low "$FIX" - - work-thr sub-thr >/dev/null
+$S/agent-add.sh "$D" sub-coordinator claude claude-opus-5-5 medium "$FIX" - - sub-thr coord-thr >/dev/null
+$S/agent-add.sh "$D" worker claude claude-opus-5-5 medium "$FIX" - - work-thr sub-thr >/dev/null
 printf 'done\n' > "$T/body"
 
 # To the coordinator: the thread on record, the fixed line with the absolute path.

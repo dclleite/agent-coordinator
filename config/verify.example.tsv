@@ -1,0 +1,5 @@
+# What scripts/verify.sh asks; setup.sh copies this file to .private/config/verify.tsv, where the real rows go. Tab-separated.
+# tracker	<KEY-PREFIX>	<site>	a ticket key with that prefix is read with acli, which must be logged in to <site>
+# mr-host	<host>	a GitLab host glab may read merge requests from; the first one is the host of a short group/project!12 reference
+tracker	ABC	acme.example.invalid
+mr-host	git.example.invalid

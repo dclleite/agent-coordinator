@@ -89,7 +89,7 @@ eq "pid kind reads 0" 0 "$($S/sweep.sh --run widget count)"
 kill $P 2>/dev/null
 
 # --worktrees lists recorded worktrees that still exist.
-mkdir -p "$FIX/wt-a"; $S/agent-add.sh "$D2" worker claude m medium "$PE/app" "$FIX/wt-a" b thr_w >/dev/null 2>&1 \
+mkdir -p "$FIX/wt-a"; $S/agent-add.sh "$D2" worker claude claude-opus-5-5 medium "$PE/app" "$FIX/wt-a" b thr_w >/dev/null 2>&1 \
   || printf 'worker\tclaude\tm\tmedium\t%s\t%s\tb\tthr_w\t-\n' "$PE/app" "$FIX/wt-a" >> "$D2/agents.tsv"
 printf 'worker\tclaude\tm\tmedium\tx\t%s\tb\tthr_x\t-\n' "$FIX/wt-gone" >> "$D2/agents.tsv"
 eq "worktrees" "$FIX/wt-a" "$($S/sweep.sh --worktrees)"

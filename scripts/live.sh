@@ -4,6 +4,7 @@
 # live.sh --stop pid:<n>  stops that agent's process group, only while it is still that agent
 # live.sh --mark <task-dir> pid:<n>  saves the start time of an agent started by hand, so the two above know it
 # live.sh --settled <thread-id>  ->  yes, no or unknown: whether the runtime has settled that thread (out of the sidebar)
+# live.sh --model <thread-id>  ->  the model the runtime runs that thread on, or unknown
 set -u
 . "$(dirname "$0")/lib.sh"
 if [ "${1:-}" = --mark ]; then
@@ -38,11 +39,11 @@ if [ "${1:-}" = --stop ]; then
   exit
 fi
 field_of=status
-if [ "${1:-}" = --settled ]; then
-  [ $# -eq 2 ] && [ -n "$2" ] || die 2 "usage: live.sh --settled <thread-id>"
+case "${1:-}" in --settled|--model)
+  [ $# -eq 2 ] && [ -n "$2" ] || die 2 "usage: live.sh $1 <thread-id>"
   case "$2" in pid:*) echo unknown; exit 0 ;; esac
-  field_of=settled; shift
-fi
+  field_of=${1#--}; shift ;;
+esac
 [ $# -eq 1 ] && [ -n "$1" ] || die 2 "usage: live.sh <thread-id>"
 case "$1" in
   pid:*)
@@ -62,6 +63,10 @@ if [ "$field_of" = settled ]; then
   v=$(printf '%s' "$out" | tr -d '\n' | grep -o '"settled": *[a-z]*' | head -1 | sed 's/.*: *//')
   case "$v" in true) echo yes ;; false) echo no ;; *) echo unknown ;; esac
   exit 0
+fi
+if [ "$field_of" = model ]; then
+  v=$(printf '%s' "$out" | tr -d '\n' | grep -o '"model": *"[^"]*"' | head -1 | sed 's/.*"\([^"]*\)"$/\1/')
+  echo "${v:-unknown}"; exit 0
 fi
 # The thread object comes first, so its status is the first "status" key in the answer.
 state=$(printf '%s' "$out" | tr -d '\n' | grep -o '"status": *"[A-Za-z_-]*"' | head -1 | sed 's/.*"\([A-Za-z_-]*\)"$/\1/')

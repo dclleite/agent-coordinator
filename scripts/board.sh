@@ -111,6 +111,11 @@ while IFS= read -r d; do
         [ "$lv" != completed ] || [ "$quiet" = no ] || [ -n "$loop" ] ||
           problem stopped-agent "$name: $F1 $F8 is recorded running, its thread has completed and no handoff came after the last brief"
       fi
+      # The runtime reports a thread's model, not its effort, so only the model is compared.
+      if [ "$live" = 1 ] && [ "$F11" = running ] && [ -z "$loop" ]; then
+        lm=$("$SCRIPTS/live.sh" --model "$F8" 2>/dev/null || echo unknown)
+        [ "$lm" = unknown ] || [ "$lm" = "$F3" ] || problem model-mismatch "$name: $F1 $F8 is recorded on $F3 and its thread runs $lm"
+      fi
       # Settled is the runtime's word for "out of the sidebar"; a loop thread is never settled.
       if [ "$live" = 1 ] && [ "$F11" = done ] && [ -z "$loop" ] && [ "$("$SCRIPTS/live.sh" --settled "$F8" 2>/dev/null)" = no ]; then
         problem done-not-settled "$name: $F1 $F8 is done and its thread is not settled"

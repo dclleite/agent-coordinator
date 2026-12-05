@@ -11,7 +11,7 @@ on_remote pushed; on_remote dirty; echo x > "$X/repo/.claude/worktrees/wt-dirty/
 git -C "$X/repo/.claude/worktrees/wt-unpushed" commit -q --allow-empty -m local
 D=$($S/task-new.sh personal - c "C")
 for n in pushed dirty unpushed; do
-  $S/agent-add.sh "$D" worker claude m medium "$X/repo" "$X/repo/.claude/worktrees/wt-$n" "$n" "thr_$n"
+  $S/agent-add.sh "$D" worker claude claude-opus-5-5 medium "$X/repo" "$X/repo/.claude/worktrees/wt-$n" "$n" "thr_$n"
   made "$D" "$X/repo/.claude/worktrees/wt-$n"
 done
 OUT=$($S/worktree-cleanup.sh "$D")
@@ -32,7 +32,7 @@ eq "kept line stays queued" 1 "$(wc -l < "$COORD_DATA/tasks/cleanup-pending.tsv"
 eq "the batch closes the record of what it removed" "" "$(awk -F'\t' '$2 ~ /wt-queued$/ && $5=="-"' "$D/resources.tsv")"
 # The main checkout is never a candidate, and a refused removal is queued once, not on every run.
 M=$($S/task-new.sh personal - m "M")
-$S/agent-add.sh "$M" worker claude m medium "$X/repo" "$X/repo" main thr_main
+$S/agent-add.sh "$M" worker claude claude-opus-5-5 medium "$X/repo" "$X/repo" main thr_main
 eq "main checkout kept" "kept $X/repo: the main checkout" "$($S/worktree-cleanup.sh "$M" | head -1)"
 # A queue row with an empty column is kept as malformed, never shifted into the wrong column.
 printf '\t%s\t-\n' "$X/repo/.claude/worktrees/wt-dirty" > "$COORD_DATA/tasks/cleanup-pending.tsv"
@@ -48,7 +48,7 @@ mkdir -p "$COORD_DATA/services"
 printf 'protect=%s,%s\n' "$X/repo/.claude/worktrees/wt-svc-prod" "$X/repo/.claude/worktrees/wt-svc-cache-*" > "$COORD_DATA/services/acme.conf"
 P=$($S/task-new.sh personal - p "P")
 for n in svc-prod svc-cache-1 free; do
-  $S/agent-add.sh "$P" worker claude m medium "$X/repo" "$X/repo/.claude/worktrees/wt-$n" "$n" "thr_$n"
+  $S/agent-add.sh "$P" worker claude claude-opus-5-5 medium "$X/repo" "$X/repo/.claude/worktrees/wt-$n" "$n" "thr_$n"
   made "$P" "$X/repo/.claude/worktrees/wt-$n"
 done
 OUT=$($S/worktree-cleanup.sh "$P")
@@ -75,10 +75,10 @@ mkdir -p "$X/roots"; git worktree add -q "$X/roots/listed" -b listed 2>/dev/null
 echo "secret" > "$WT/shared/.env"; printf '.env\n' > "$WT/shared/.gitignore"
 git -C "$WT/shared" add .gitignore; git -C "$WT/shared" commit -q -m ignore; on_remote shared
 A=$($S/task-new.sh personal - a "A"); B=$($S/task-new.sh personal - b "B"); C=$($S/task-new.sh personal - closed "Closed")
-for n in shared closed; do $S/agent-add.sh "$A" worker claude m medium "$X/repo" "$WT/$n" "$n" "thr_a$n"; made "$A" "$WT/$n"; done
-for n in mine roots/listed; do $S/agent-add.sh "$A" worker claude m medium "$X/repo" "$X/$n" "${n#*/}" "thr_a${n#*/}"; made "$A" "$X/$n"; done
-$S/agent-add.sh "$B" worker claude m medium "$X/repo" "$WT/shared/" shared thr_b
-$S/agent-add.sh "$C" worker claude m medium "$X/repo" "$WT/closed" closed thr_c
+for n in shared closed; do $S/agent-add.sh "$A" worker claude claude-opus-5-5 medium "$X/repo" "$WT/$n" "$n" "thr_a$n"; made "$A" "$WT/$n"; done
+for n in mine roots/listed; do $S/agent-add.sh "$A" worker claude claude-opus-5-5 medium "$X/repo" "$X/$n" "${n#*/}" "thr_a${n#*/}"; made "$A" "$X/$n"; done
+$S/agent-add.sh "$B" worker claude claude-opus-5-5 medium "$X/repo" "$WT/shared/" shared thr_b
+$S/agent-add.sh "$C" worker claude claude-opus-5-5 medium "$X/repo" "$WT/closed" closed thr_c
 $S/task-set.sh "$C" status closed >/dev/null
 printf '# folders this coordinator makes worktrees in\n%s/\n' "$X/roots" > "$COORD_DATA/config/worktree-roots.txt"
 OUT=$($S/worktree-cleanup.sh "$A")
@@ -97,7 +97,7 @@ ok "batch names the location rule" grep -qF "kept $X/mine: not in a worktrees fo
 ok "batch names the other task" grep -qF "kept $WT/shared: recorded by another open task: personal/b" <<< "$OUT"
 # A removal git refuses (a locked worktree) is queued with the task that recorded it.
 git worktree add -q "$WT/locked" -b locked 2>/dev/null; on_remote locked; git worktree lock "$WT/locked"
-L=$($S/task-new.sh personal - locked "Locked"); $S/agent-add.sh "$L" worker claude m medium "$X/repo" "$WT/locked" locked thr_l
+L=$($S/task-new.sh personal - locked "Locked"); $S/agent-add.sh "$L" worker claude claude-opus-5-5 medium "$X/repo" "$WT/locked" locked thr_l
 made "$L" "$WT/locked"
 : > "$COORD_DATA/tasks/cleanup-pending.tsv"
 ok "locked worktree queued" grep -q "^queued $WT/locked: " <<< "$($S/worktree-cleanup.sh "$L")"
@@ -107,7 +107,7 @@ git worktree unlock "$WT/locked"
 git worktree add -q "$WT/devown" -b devown 2>/dev/null
 printf '.env\n' > "$WT/devown/.gitignore"; git -C "$WT/devown" add .gitignore; git -C "$WT/devown" commit -q -m ignore
 on_remote devown; echo "secret" > "$WT/devown/.env"
-V=$($S/task-new.sh personal - devown "Devown"); $S/agent-add.sh "$V" worker claude m medium "$X/repo" "$WT/devown" devown thr_v
+V=$($S/task-new.sh personal - devown "Devown"); $S/agent-add.sh "$V" worker claude claude-opus-5-5 medium "$X/repo" "$WT/devown" devown thr_v
 OUT=$($S/worktree-cleanup.sh "$V")
 ok "an unrecorded worktree keeps its ignored files" test -f "$WT/devown/.env"
 ok "the reason names the record" grep -qF "kept $WT/devown: not recorded as made by the coordinator" <<< "$OUT"

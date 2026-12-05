@@ -18,9 +18,9 @@ ok "no inputs: resources empty" grep -q '"resources": \[\],' "$J"
 ok "machine section without a reading" grep -q '^Verdict: unknown' "$M"
 
 D=$($S/task-new.sh personal - quotes 'Say "hi" \ to	tabs')
-$S/agent-add.sh "$D" sub-coordinator codex m medium "$FIX" - - thr_sub
-$S/agent-add.sh "$D" worker codex m low "$PE/app" "$PE/app/.claude/worktrees/w1" b thr_w1 thr_sub
-$S/agent-add.sh "$D" worker codex m low "$PE/app" - - thr_w2 thr_w1
+$S/agent-add.sh "$D" sub-coordinator codex gpt-6.1-sol medium "$FIX" - - thr_sub
+$S/agent-add.sh "$D" worker codex gpt-6.1-sol medium "$PE/app" "$PE/app/.claude/worktrees/w1" b thr_w1 thr_sub
+$S/agent-add.sh "$D" worker codex gpt-6.1-sol medium "$PE/app" - - thr_w2 thr_w1
 printf 'worker\tcodex\tm\tlow\t%s\t-\t-\tthr_old\t-\n' "$PE/app" >> "$D/agents.tsv"
 printf 'Done.\n' | $S/handoff-write.sh "$D" sub-coordinator coordinator >/dev/null
 C=$($S/task-new.sh company ABC-123 c "Company")
@@ -32,9 +32,9 @@ ok "board with a quoted title is JSON" valid_json "$J"
 ok "title escaped" grep -qF '"title": "Say \"hi\" \\ to\ttabs"' "$J"
 ok "old row on the board" grep -q '^- worker · codex m low · app · state not recorded$' "$M"
 ok "old row in JSON with defaults" grep -qF '"thread": "thr_old", "parent": "-", "state": "unknown"' "$J"
-ok "tree: sub-coordinator at the root" grep -q '^- sub-coordinator · codex m medium · coord · running$' "$M"
-ok "tree: its worker one level down, by worktree name" grep -q '^  - worker · codex m low · w1 · running$' "$M"
-ok "tree: grandchild two levels down" grep -q '^    - worker · codex m low · app · running$' "$M"
+ok "tree: sub-coordinator at the root" grep -q '^- sub-coordinator · codex gpt-6.1-sol medium · coord · running$' "$M"
+ok "tree: its worker one level down, by worktree name" grep -q '^  - worker · codex gpt-6.1-sol medium · w1 · running$' "$M"
+ok "tree: grandchild two levels down" grep -q '^    - worker · codex gpt-6.1-sol medium · app · running$' "$M"
 ok "hold_all" grep -q '"hold_all": true' "$J"
 ok "finished not yet seen" sh -c "sed -n '/^## Finished/,/^## /p' '$M' | grep -q 'quotes · sub-coordinator · 01-sub-coordinator-to-coordinator.md'"
 ok "last handoff" grep -qF '"last_handoff": {"file": "01-sub-coordinator-to-coordinator.md", "from": "sub-coordinator", "to": "coordinator"' "$J"
@@ -45,12 +45,12 @@ ok "live empty without --live" grep -qF '"state": "running", "live": ""' "$J"
 eq "sections in order" "Needs you|Running|Finished, not yet seen|Services|Machine|Problems" "$(sed -n 's/^## //p' "$M" | paste -sd'|' -)"
 # Done and stopped agents are counted under Running, not listed, unless an agent still going is under one.
 E=$($S/task-new.sh personal - finished "Finished agents")
-$S/agent-add.sh "$E" sub-coordinator codex m medium "$PE/app" - - thr_esub; $S/agent-set.sh "$E" thr_esub state done
-$S/agent-add.sh "$E" worker codex m low "$PE/app" - - thr_e1 thr_esub
-$S/agent-add.sh "$E" worker codex m low "$PE/app" - - thr_d1; $S/agent-set.sh "$E" thr_d1 state done
-$S/agent-add.sh "$E" worker codex m low "$PE/app" - - thr_d2 thr_d1; $S/agent-set.sh "$E" thr_d2 state stopped
+$S/agent-add.sh "$E" sub-coordinator codex gpt-6.1-sol medium "$PE/app" - - thr_esub; $S/agent-set.sh "$E" thr_esub state done
+$S/agent-add.sh "$E" worker codex gpt-6.1-sol medium "$PE/app" - - thr_e1 thr_esub
+$S/agent-add.sh "$E" worker codex gpt-6.1-sol medium "$PE/app" - - thr_d1; $S/agent-set.sh "$E" thr_d1 state done
+$S/agent-add.sh "$E" worker codex gpt-6.1-sol medium "$PE/app" - - thr_d2 thr_d1; $S/agent-set.sh "$E" thr_d2 state stopped
 $S/board.sh
-ok "a done parent of running agents stays" grep -q '^- sub-coordinator · codex m medium · app · done$' "$M"
+ok "a done parent of running agents stays" grep -q '^- sub-coordinator · codex gpt-6.1-sol medium · app · done$' "$M"
 ok "finished agents counted" grep -q '^- 2 more done or stopped (board.json lists them)$' "$M"
 fails 1 "a finished agent alone is not listed" grep -q ' · stopped$' "$M"
 ok "finished agents still in JSON" grep -qF '"thread": "thr_d2", "parent": "thr_d1", "state": "stopped"' "$J"
@@ -165,11 +165,11 @@ sed -i.bak '/^STALE_AGENT_MIN=/d' "$COORD_ROOT/config/health.conf"
 $S/task-set.sh "$D" status closed; $S/task-set.sh "$C" status closed
 L=$($S/task-new.sh personal - flags "Live flags")
 mkdir -p "$L/briefs"; printf 'brief\n' > "$L/briefs/01-w.md"
-$S/agent-add.sh "$L" sub-coordinator codex m medium "$PE/app" - - thr_lsub
-$S/agent-add.sh "$L" worker codex m low "$PE/app" - - thr_stop thr_lsub
-$S/agent-add.sh "$L" worker codex m low "$PE/app" - - thr_fin thr_lsub; $S/agent-set.sh "$L" thr_fin state done
-$S/agent-add.sh "$L" worker codex m low "$PE/app" - - thr_gone thr_lsub; $S/agent-set.sh "$L" thr_gone state done
-$S/agent-add.sh "$L" worker codex m low "$PE/app" - - thr_loop thr_lsub
+$S/agent-add.sh "$L" sub-coordinator codex gpt-6.1-sol medium "$PE/app" - - thr_lsub
+$S/agent-add.sh "$L" worker codex gpt-6.1-sol medium "$PE/app" - - thr_stop thr_lsub
+$S/agent-add.sh "$L" worker codex gpt-6.1-sol medium "$PE/app" - - thr_fin thr_lsub; $S/agent-set.sh "$L" thr_fin state done
+$S/agent-add.sh "$L" worker codex gpt-6.1-sol medium "$PE/app" - - thr_gone thr_lsub; $S/agent-set.sh "$L" thr_gone state done
+$S/agent-add.sh "$L" worker codex gpt-6.1-sol medium "$PE/app" - - thr_loop thr_lsub
 mkdir -p "$COORD_DATA/services"; printf 'scope=personal\nthreads=thr_other, thr_loop\n' > "$COORD_DATA/services/acme.conf"
 cat > "$T/t3" <<'F'
 #!/bin/bash
@@ -184,7 +184,7 @@ ok "stopped: completed with no handoff after the brief" grep -q '^- stopped-agen
 ok "done, not settled" grep -q '^- done-not-settled: flags: worker thr_fin is done and its thread is not settled$' "$M"
 fails 1 "a settled done thread is not flagged" grep -q 'thr_gone' "$M"
 fails 1 "a loop is never flagged" grep -q 'stopped-agent: .*thr_loop' "$M"
-ok "the loop under Services" sh -c "sed -n '/^## Services/,/^## /p' '$M' | grep -q '^- acme: worker · codex m low · app · running (live: completed) · started by flags$'"
+ok "the loop under Services" sh -c "sed -n '/^## Services/,/^## /p' '$M' | grep -q '^- acme: worker · codex gpt-6.1-sol medium · app · running (live: completed) · started by flags$'"
 eq "the loop is not in the task's tree" 1 "$(sed -n '/^### flags/,/^## /p' "$M" | grep -c '(live: completed)')"
 ok "flags in JSON" grep -qF '{"kind": "done-not-settled"' "$J"
 ok "still JSON with flags" valid_json "$J"

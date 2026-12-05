@@ -13,6 +13,8 @@ eq "check set no hooks path" "" "$(G config core.hooksPath)"
 out=$(PATH=/usr/bin:/bin $S 2>&1); code=$?
 eq "setup succeeds with only the system tools" 0 "$code"
 ok "routing copied from the example" cmp "$FIX/config/routing.example.tsv" "$COORD_DATA/config/routing.tsv"
+ok "verify table copied from the example" cmp "$FIX/config/verify.example.tsv" "$COORD_DATA/config/verify.tsv"
+ok "says the verify table still holds the example" grep -q '^verify.sh: .*replace the example rows' <<< "$out"
 ok "term list created" test -f "$COORD_DATA/sensitive-terms.txt"
 ok "allow list created" test -f "$COORD_DATA/public-allow.txt"
 ok "tasks folder created" test -d "$COORD_DATA/tasks"

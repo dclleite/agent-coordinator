@@ -31,7 +31,7 @@ ok "codex in the coordinator folder with only personal records" $R check codex "
 ok "codex for a personal task" $R check-task codex "$P"
 D=$($S/task-new.sh company ACME-1 api "API")
 fails 1 "codex refused for a company task" $R check-task codex "$D"
-fails 1 "codex refused for a company task even in a personal repo" $S/agent-add.sh "$D" worker codex m medium "$PE/app" - - thr_1
+fails 1 "codex refused for a company task even in a personal repo" $S/agent-add.sh "$D" worker codex gpt-6.1-sol medium "$PE/app" - - thr_1
 fails 1 "codex refused in the coordinator folder while a company record exists" $R check codex "$FIX/scripts"
 fails 1 "the data folder counts as the coordinator's" $R check codex "$COORD_DATA/tasks"
 ok "claude allowed in the coordinator folder" $R check claude "$FIX"

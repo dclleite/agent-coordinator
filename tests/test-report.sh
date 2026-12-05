@@ -2,8 +2,8 @@
 COORD_TOOLS=$T/tools; COORD_T3=; export COORD_TOOLS COORD_T3
 eq "empty inbox" "nothing new" "$($S/report.sh)"
 D=$($S/task-new.sh company ABC-123 api "API")
-$S/agent-add.sh "$D" sub-coordinator claude m medium "$FIX" - - thr_sub
-$S/agent-add.sh "$D" worker claude m medium "$CO/team/service" - - thr_w thr_sub
+$S/agent-add.sh "$D" sub-coordinator claude claude-opus-5-5 medium "$FIX" - - thr_sub
+$S/agent-add.sh "$D" worker claude claude-opus-5-5 medium "$CO/team/service" - - thr_w thr_sub
 cat > "$T/h1" <<'H'
 ## Needs the developer
 
@@ -63,7 +63,7 @@ fails 2 "status bad option" $S/status.sh --nope
 
 # A fast worker (a worker the coordinator launched, parent -) is done when its handoff arrives.
 F=$($S/task-new.sh personal - quick "Quick")
-$S/agent-add.sh "$F" worker claude m low "$FIX" - - thr_fast
+$S/agent-add.sh "$F" worker claude claude-opus-5-5 medium "$FIX" - - thr_fast
 printf 'Pushed.\n' | $S/handoff-write.sh "$F" worker coordinator >/dev/null
 eq "fast worker reported" "quick · worker: Pushed." "$($S/report.sh)"
 eq "fast worker done" done "$(awk -F'\t' '$8=="thr_fast" {print $11}' "$F/agents.tsv")"
