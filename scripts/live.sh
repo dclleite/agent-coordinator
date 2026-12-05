@@ -44,10 +44,7 @@ case "$1" in
     if agent_run_ours "$n"; then echo running; else echo ended; fi
     exit 0 ;;
 esac
-# COORD_T3 names the runtime command (tests point it at a fake, or at nothing).
-if [ -n "${COORD_T3+x}" ]; then t3=$COORD_T3
-else t3=$(tool_path t3) || t3=""; fi
-[ -n "$t3" ] && [ -x "$t3" ] || { echo unknown; exit 0; }
+t3=$(t3_cmd) || { echo unknown; exit 0; }
 secs=${LIVE_TIMEOUT_SEC:-5}
 if command -v timeout >/dev/null 2>&1; then run=(timeout "$secs")
 elif command -v gtimeout >/dev/null 2>&1; then run=(gtimeout "$secs")

@@ -27,7 +27,7 @@ Dependent parts follow `contract.md`: the side that defines the interface starts
 
 ## Wait and steer
 
-- Wait on your workers with the runtime's wait capability; never poll. A wake is not a completion: the worker's handoff file is.
+- Wait on your workers with the runtime's wait capability; never poll, never schedule a check. A wake is not a completion: the worker's handoff file is.
 - A new message for one worker: append it with `scripts/request-add.sh <task-dir> --to <role-name> < message-file` (the developer's words only), build and check a fresh brief, and send its path to that worker's thread.
 - Do not answer a worker's question from your own guess when the answer changes what gets built: it goes into your handoff under `## Needs the developer`.
 - State changes: `scripts/agent-set.sh <task-dir> <thread-id> state waiting|done|failed|stopped`.
@@ -37,7 +37,9 @@ Dependent parts follow `contract.md`: the side that defines the interface starts
 ## When a worker reports
 
 - A worker stores its own handoff with `scripts/handoff-write.sh` and replies with the path and at most two lines. One that cannot write ends its reply with the handoff between `HANDOFF BEGIN` and `HANDOFF END`: save that text unchanged to a file and store it with `scripts/handoff-write.sh <task-dir> <role-name> sub-coordinator < file`. The script refuses what `scripts/secret-scan.sh` flags as a secret; tell the worker to resend without it.
-- Mark the worker `done` (or `failed`), then run `scripts/sweep.sh <task-dir>`: it stops what the task recorded and left alive. Containers and browser profiles need `--confirmed`, which only the developer gives.
+- A message that is only `coordinator-notify: handoff <path>` is a worker's handoff when `scripts/notify-check.sh '<the line>'` exits 0: read that file. You may end your turn while workers run; their handoffs wake you.
+- An interim handoff of yours (status while workers run) opens with `Interim:` and names what it waits on.
+- Mark the worker `done` (or `failed`) and settle its thread if it is still active (a backstop: the worker settles itself; one watching a merge request stays until its watch ends; a service's loop thread is never settled). Then run `scripts/sweep.sh <task-dir>`: it stops what the task recorded and left alive. Containers and browser profiles need `--confirmed`, which only the developer gives.
 - Update `stage`, `waiting_on`, `repositories` and `merge_requests` with `scripts/task-set.sh`.
 
 ## Review, demo, watch

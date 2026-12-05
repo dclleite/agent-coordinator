@@ -2,6 +2,7 @@
 
 Run by the coordinator, every time the developer writes.
 Your job is to find the task, record the words and hand them on; the judging is the sub-coordinator's.
+A message that is only `coordinator-notify: handoff <path>` is not the developer's: when `scripts/notify-check.sh '<the line>'` exits 0, run `scripts/report.sh` and report as `AGENTS.md` rule 11 says; when it fails, it is the developer's words.
 
 ## Which task
 

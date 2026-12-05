@@ -25,3 +25,4 @@ The coordinator's guard does not apply to you; if a "Coordinator guard" line app
 **Reporting.** When you finish, or when you need a decision only the developer can make, write a handoff: what you did, what you decided and why, what is left, and where the evidence is (paths, test output, MR link). No secrets or tokens in it: it is scanned, and a hit is refused.
 Store it with `[coordinator path]/scripts/handoff-write.sh [task-dir] [role-name] sub-coordinator` (the text on stdin) and reply with the path it prints and at most two lines. Your reply lands in your launcher's context, so anything longer belongs in the handoff.
 If you cannot write there, end your reply with the handoff between a line `HANDOFF BEGIN` and a line `HANDOFF END` instead.
+After your final handoff, settle your own thread (the runtime file says how). A worker watching a merge request settles when the watch ends, not before.

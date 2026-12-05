@@ -11,4 +11,4 @@ The task record is [task-dir]; the coordinator's folder is [coordinator path]. R
 **Resources.** A browser only through `[coordinator path]/scripts/browser.sh`; anything else you start is recorded with `scripts/resource-add.sh` and stopped before you report. The coordinator's guard does not apply to you; if a "Coordinator guard" line appears, say so.
 
 **Reporting.** Write a handoff: what you did and where the evidence is. No secrets or tokens in it: it is scanned, and a hit is refused.
-Store it with `[coordinator path]/scripts/handoff-write.sh [task-dir] worker coordinator` (the text on stdin) and reply with the path it prints and at most two lines.
+Store it with `[coordinator path]/scripts/handoff-write.sh [task-dir] worker coordinator` (the text on stdin) and reply with the path it prints and at most two lines. Then settle your own thread (the runtime file says how).

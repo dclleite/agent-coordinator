@@ -1,6 +1,6 @@
 # What T3 Code offers the coordinator
 
-Reviewed on 2026-11-12 and again on 2026-11-15 after the trials.
+Reviewed on 2026-11-12, on 2026-11-15 after the trials, and on 2026-12-05 against the tool schemas and `t3` v0.1.8 (trials R1 and A13).
 Sources: the tool schemas the app gives a thread, `orchestrator_capabilities` called from the coordinator thread, the `t3` command's own help, and the documentation at the head of the public repository (commit `55081a1f`).
 The documentation is newer than the installed build, so where the two disagree the live tool list wins.
 "Trial" names the step in `docs/trial-plan.md` that settled a claim, or that still has to; "untested" means documented and never exercised here.
@@ -25,6 +25,10 @@ The documentation is newer than the installed build, so where the two disagree t
 | Notifications are off by default. | `notificationMode` defaults to `off` and in-app notifications to `false`; only the app sets them. |
 | A page drawn in the thread cannot fetch from this machine. | A `fetch` to the local server inside `html_preview` failed. |
 | There is no plain REST API. | The server answers the app's page on every path; machine-readable state comes from the MCP tools, the `t3` command with `--json`, or its internal database. |
+| A `t3 thread send` wakes an idle launched thread with a new turn. | The notify line of `handoff-write.sh` started the receiver's next turn within a second (trial R1). |
+| A thread settles itself, and a message brings a settled thread back. | `t3_thread_organize settle` without `threadId` applied at the end of the turn; a send to the settled thread set `settled: false` and ran (trial R1). |
+| `t3 thread show --json` carries `settled`, `parentThreadId` and `relationshipToParent`. | Read on live threads; `handoff-write.sh` uses `parentThreadId` to avoid a double wake. |
+| `auto` is the narrowest mode that runs unattended. | `auto` ran shell, a file write and a script with no approval; `auto-accept-edits` asked before a shell command (trial A13). |
 | The `t3 thread` command works from a plain terminal. | `start`, `send`, `show --json --messages <n>`, `list --project <id> --json` (top-level threads of one project only); no effort flag. |
 
 ## What it adds, by rule
@@ -40,7 +44,11 @@ The documentation is newer than the installed build, so where the two disagree t
 | Thread and in-app notifications | An OS notification or a toast when a thread finishes, fails or needs input. The only signal for a launched thread that wakes nobody. | Recommended, developer's action |
 | Thread state from `t3 thread show --json` | The live column of the board, through `scripts/live.sh`. | Adopted |
 | `html_render` | A snapshot of the board inside the thread, on request; the live page is the panel. | Optional, trial A10 not run |
-| Titles, pin, settle | Titles as `<KEY> · <role> · <repo name>`; coordinator pinned; finished workers settled. | Adopt |
+| Titles, pin, settle | Titles as `<KEY> · <role> · <repo name>`; coordinator pinned; a worker settles itself after its final handoff, its sub-coordinator as a backstop, cleanup settles the sub-coordinator. | Adopted, trial R1 |
+| `t3_thread_list` filters | `settled: false` lists what is still in the sidebar; `includeSubagents` adds delegated children; `statuses` and `titleContains` narrow it. | Available; `includeSubagents` untested |
+| `t3_thread_wait` with `untilDelegatedWorkSettled` | Also waits for what the waited thread delegated. | Untested |
+| `delegatedFrom` on `t3_thread_launch` | Links a launched worker to the sub-coordinator in the app. No wake (A4). | Adopted in the launch row, display untested |
+| `t3_queue`, `t3_thread_send` modes | List, edit, cancel or promote a queued message; `queue`, `steer`, `restart`, `freshContext`. | Available, not needed by a rule |
 | Recursive stop | Stopping a task stops what its child delegated. | Untested: the cancel half of A7 was not run |
 | Mobile notifications | A push when an agent finishes, fails or asks. Needs T3 Connect and a sign-in. | Developer's choice |
 
@@ -88,7 +96,7 @@ The documentation is newer than the installed build, so where the two disagree t
 - A launch into a repository needs a registered project: the sub-coordinator registers it the first time a task touches it.
 - A delegated child cannot run in another project, so every agent that must wake its launcher runs in the launcher's project and reaches repositories by path.
 - A delegated child receives only the task text. Nothing from the coordinator's conversation travels, which fits the verbatim rule: the brief is the whole message.
-- A thread started with `t3_thread_launch` does not wake anyone when it ends: its launcher waits on it, and the handoff file is the signal.
+- A thread started with `t3_thread_launch` does not wake anyone when it ends: its handoff's notify line wakes the reader, and the handoff file is the signal.
 - Notifications, auto-settle, storage cleanup and per-project provider switches have no tool: the app owns those settings.
 - The app keeps conversations but prunes its internal event history after about a day and has no export. The task record stays the durable memory.
 - The `t3` command cannot set effort.

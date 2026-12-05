@@ -1,5 +1,6 @@
 #!/bin/bash
 # handoff-write.sh <task-dir> <from> <to>   (body on stdin)  ->  prints the handoff path
+# Then wakes the reader (to coordinator or sub-coordinator) with `t3 thread send`; a failed send only warns.
 set -u
 . "$(dirname "$0")/lib.sh"
 [ $# -eq 3 ] || die 2 "usage: handoff-write.sh <task-dir> <from> <to> < body"
@@ -41,3 +42,41 @@ if [ "$to" = coordinator ]; then
 fi
 written=1
 echo "$file"
+
+warn() { echo "warning: $to not notified: $*; the handoff is stored" >&2; }
+# The sub-coordinator that launched the writer (its row's parent), else the task's live sub-coordinator.
+sub_thread() {
+  local self=${T3CODE_THREAD_ID:-} parent="" line subs=""
+  [ -f "$dir/agents.tsv" ] || return 0
+  while IFS= read -r line; do
+    agent_row "$line"
+    [ -n "$self" ] && [ "$F8" = "$self" ] && parent=$F10
+    [ "$F1" = sub-coordinator ] || continue
+    case "$F11" in running|waiting) subs="$subs $F8" ;; esac
+  done < "$dir/agents.tsv"
+  case " $subs " in *" $parent "*) [ -n "$parent" ] && [ "$parent" != - ] && { echo "$parent"; return; } ;; esac
+  echo "${subs##* }"
+}
+# The line is fixed so scripts/notify-check.sh can tell it from the developer's words.
+notify() {
+  local target="" self=${T3CODE_THREAD_ID:-} t3 parent
+  case "$to" in
+    coordinator) [ -f "$DATA/coordinator-thread" ] && read -r target < "$DATA/coordinator-thread" ;;
+    sub-coordinator) target=$(sub_thread) ;;
+    *) return 0 ;;
+  esac
+  # No thread on record: a terminal runtime, where the inbox is the only return path.
+  [ -n "$target" ] || return 0
+  [ "$target" != "$self" ] || return 0
+  t3=$(t3_cmd) || { warn "no t3 command"; return 0; }
+  # A delegated child already wakes its parent when its turn ends; a second wake would find nothing new.
+  if [ -n "$self" ]; then
+    parent=$(run_limited "${NOTIFY_TIMEOUT_SEC:-10}" "$t3" thread show --messages 0 --json "$self" |
+      tr -d '\n' | grep -o '"parentThreadId": *"[^"]*"' | head -1 | sed 's/.*"\([^"]*\)"$/\1/')
+    [ "$parent" != "$target" ] || return 0
+  fi
+  run_limited "${NOTIFY_TIMEOUT_SEC:-10}" "$t3" thread send "$target" "coordinator-notify: handoff $(physical "$dir/handoffs")/$(basename "$file")" >/dev/null ||
+    warn "t3 thread send to $target failed"
+}
+notify
+exit 0

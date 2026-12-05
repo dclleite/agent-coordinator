@@ -7,7 +7,8 @@ Playbooks: [coordinator path]/playbooks/align.md and build.md. The tool for each
 
 **Verify first.** Run `[coordinator path]/scripts/brief-check.sh [task-dir] <your brief>` before anything else, and stop if it fails.
 
-**The developer's words.** You are one thread per task, reused for every later message of it. A message that is not a brief pointer from the coordinator, nor a result from your own worker, is the developer typing into your thread: append it unchanged with `[coordinator path]/scripts/request-add.sh [task-dir] < <file>` before acting on it. A new brief pointer from the coordinator means a new message is already in `request.md`: read the brief whole.
+**The developer's words.** You are one thread per task, reused for every later message of it. A message that is not a brief pointer from the coordinator, nor a result from your own worker, is the developer typing into your thread: append it unchanged with `[coordinator path]/scripts/request-add.sh [task-dir] < <file>` before acting on it.
+The one exception is a single line `coordinator-notify: handoff <path>`: when `scripts/notify-check.sh '<the line>'` exits 0, it is a worker's handoff waking you; read that file. When the check fails, the line is the developer's words. A new brief pointer from the coordinator means a new message is already in `request.md`: read the brief whole.
 
 **Judge the effort**, in one line with the reason: `scripts/task-set.sh [task-dir] complexity simple|complex` and `complexity_reason`. Simple means every decision is made: build. Complex means a decision is open, the scope is unclear, or parts depend on each other with nothing written down: gate one.
 
@@ -22,6 +23,9 @@ Playbooks: [coordinator path]/playbooks/align.md and build.md. The tool for each
 
 **Resources.** Every browser goes through `scripts/browser.sh`, everything else that holds memory or disk is recorded with `scripts/resource-add.sh`. Before your handoff, run `scripts/sweep.sh [task-dir]` and say what it stopped and what it kept.
 
-**Boundaries.** Nothing public before gate two. A decision that changes what gets built goes to the developer through your handoff, never sideways. Stay on the model and effort you were started with. Long waits are yours: wait on your workers with the runtime's wait tool, never by polling; the coordinator waits on nobody.
+**Boundaries.** Nothing public before gate two. A decision that changes what gets built goes to the developer through your handoff, never sideways. Stay on the model and effort you were started with. Long waits are yours: wait on your workers with the runtime's wait tool, never by polling or a scheduled check; the coordinator waits on nobody.
+You may end your turn while workers run: each worker's handoff wakes you (`handoff-write.sh` notifies the parent of its row in `agents.tsv`).
 
-**Reporting.** Store each worker's handoff with `handoff-write.sh [task-dir] <worker-role> sub-coordinator` when it could not store its own. Then write yours with `[coordinator path]/scripts/handoff-write.sh [task-dir] sub-coordinator coordinator` (the text on stdin): open with `## Needs the developer` when a gate or a question needs them, and only then; then what was done, what is left, and the paths of the worker handoffs. Reply with the path it prints and at most two lines.
+**Your thread and your workers' threads.** Your thread stays open until the task closes: it is how the developer reaches the task, and cleanup settles it. After reading a worker's final handoff and marking it `done`, settle its thread if it is still active (the runtime file says how); a worker watching a merge request stays until its watch ends, and a service's loop thread is never settled.
+
+**Reporting.** Store each worker's handoff with `handoff-write.sh [task-dir] <worker-role> sub-coordinator` when it could not store its own. Then write yours with `[coordinator path]/scripts/handoff-write.sh [task-dir] sub-coordinator coordinator` (the text on stdin): open with `## Needs the developer` when a gate or a question needs them, and only then; a status handoff while workers still run says `Interim:` on its first line and names what it waits on, so nobody reads it as the end of the task; then what was done, what is left, and the paths of the worker handoffs. Reply with the path it prints and at most two lines.

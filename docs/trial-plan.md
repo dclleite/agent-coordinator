@@ -41,7 +41,8 @@ Create and delete a file named .coordinator-probe in your working directory. The
 | A10 | The board drawn in the thread | Not run; the panel replaces it as the main picture |
 | A11 | The same work from a plain terminal | Not run |
 | A12 | Leaving nothing behind | Not run |
-| A13 | The narrowest permission mode per role | Not run |
+| A13 | The narrowest permission mode per role | Pass, 2026-12-05: `auto` finishes unattended, `auto-accept-edits` asks before shell commands |
+| R1 | A handoff wakes its reader; settle and reopen | Pass, 2026-12-05 |
 | A14 | The developer types into a delegated sub-coordinator's thread | Not run: a message sent from outside its parent is accepted and queued; the app's composer was not tried |
 | B1 to B7 | Acceptance | Not run |
 
@@ -141,11 +142,19 @@ Do: launch the probe and the write probe as a sub-coordinator and as a worker wi
 Pass when: for each role, the narrowest mode in which the agent finishes without an approval request is known.
 Decides: the permission mode written into `runtimes/t3.md` for each role.
 
+Result, 2026-12-05: two throwaway top-level threads in the coordinator's project, one per mode, each asked to run a shell script, write and remove a file under `.private/trials/`, and run `handoff-write.sh`. `auto` did all three with no approval request. `auto-accept-edits` raised an approval request before a shell command and was stopped there. Both probes were sent as launched threads; a delegated child runs the same modes. Every role runs shell commands, so `auto` is the narrowest mode for each; the coordinator's own mode stays the ceiling.
+
 ### A14. Typing into a sub-coordinator
 
 Do: while a delegated sub-coordinator runs, the developer opens it from its link and types a message in the app's composer.
 Pass when: the message reaches it, it appends the words with `request-add.sh`, and the coordinator is woken once at the end.
 Decides: whether the developer can talk to a sub-coordinator without going through the coordinator.
+
+### R1. A handoff wakes its reader
+
+Do: a throwaway task with two rows in `agents.tsv`, a receiver thread recorded as the sub-coordinator and a sender thread recorded as its worker, both launched with `t3_thread_launch` and idle. The sender runs `handoff-write.sh <task> trial sub-coordinator` and settles its own thread. Then the receiver is settled and a second handoff is written for it.
+Pass when: the receiver gets a new turn whose message is the notify line, `notify-check.sh` accepts it, the sender ends settled, and the settled receiver comes back on the second notify.
+Result, 2026-12-05: pass on every point. The receiver's turn started 4 s after the write; the notify message carries no sender thread (it comes from the command line). The sender's settle applied at the end of its turn. The settled receiver showed `settled: false` and `running` 2 s after the second write. Not tried here: the coordinator direction against the real coordinator thread (covered by `tests/test-notify.sh` with a fake runtime).
 
 ## Part B: acceptance
 

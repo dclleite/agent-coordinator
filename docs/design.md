@@ -51,7 +51,7 @@ It records each request and hands it, unchanged, to the agent that will do the t
 | Routing | Company repositories use a company-account agent. Everything else prefers the personal-account agent. |
 | Account boundary | Every provider has an account kind and every scope lists the kinds it accepts; the scripts check both, for the path and for the task. A provider nobody classified counts as personal. A personal-account agent may do side jobs that show it no company code. |
 | Coordinator | Thin: dispatch, report, show. A hook warns (or blocks) on anything else in its session. |
-| Sub-coordinator | A full thread or terminal per task, not a subagent, reused for every later message of the task. The developer may type into it directly. |
+| Sub-coordinator | One thread or terminal per task, reused for every later message of the task. In T3 Code it is a delegated child thread of the coordinator, not a provider subagent: it has its own conversation and shows under the coordinator. The developer talks to the coordinator. |
 | Fast path | One fully specified action with no decision goes straight to one worker. |
 | Escalation | Higher effort only when clearly needed, with the reason in the ledger. A premium planning model only on the developer's word. Same logic for every provider. |
 | Verbatim rule | Every message the developer writes is passed on unchanged. Context may be added after it. |
@@ -161,7 +161,8 @@ The switch must account for a shared database: migrations from one branch persis
 ## Visibility
 
 - **The coordinator's thread stays short.** A receipt of at most three lines per launch; one line per task when agents report; the `## Needs the developer` section as written.
-- **Nobody polls.** A delegated child wakes its launcher; where nothing can wake, the inbox surfaces what finished the next time the developer writes.
+- **Nobody polls.** A delegated child wakes its launcher, and `handoff-write.sh` wakes the reader of every handoff with a fixed notify line, so a launched worker or a child of an old coordinator thread still returns; where nothing can wake, the inbox surfaces what finished the next time the developer writes.
+- **Finished threads leave the sidebar.** A worker settles its own thread after its final handoff, the sub-coordinator settles each worker as a backstop, and cleanup settles the sub-coordinator.
 - **The board** (`status.sh`): needs you; running, per task, its agents as a tree; finished and not yet seen; services; machine; problems (a task done but open, an agent quiet for too long).
 - **The panel** (`panel.sh start|stop|status|url`): the same board as a page on `127.0.0.1`, with buttons from a fixed allow-list (`config/panel-actions.tsv`). It needs Python 3; without it the text board keeps working. It binds the loopback address only, serves the page only for its address with the per-start key, checks that key on every API request, the `Host` and `Origin` of every request, runs no shell and accepts no free text; a `confirm` button asks in the page first. It exits after `PANEL_IDLE_MIN` minutes without a request, and `panel.sh reap` (called by `reap.sh`) stops it after twice that (`config/panel.conf`), and the page asks only while its tab is visible. Every press is logged without its output, and a press on a task writes to its ledger.
 - **The runtime's own views** add live state, notifications and the thread list (`runtimes/t3.md`).

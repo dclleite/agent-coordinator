@@ -29,6 +29,13 @@ tool_path() {
   return 1
 }
 
+# t3_cmd: the runtime's command, or nothing. COORD_T3 names it (tests point it at a fake, or at nothing).
+t3_cmd() {
+  local t
+  if [ -n "${COORD_T3+x}" ]; then t=$COORD_T3; else t=$(tool_path t3) || t=""; fi
+  [ -n "$t" ] && [ -x "$t" ] && echo "$t"
+}
+
 # path_hint <path>: one line saying a command was found outside PATH, with the line that puts it on PATH.
 path_hint() {
   local d=${1%/*}
