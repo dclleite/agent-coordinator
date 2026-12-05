@@ -44,7 +44,8 @@ written=1
 echo "$file"
 
 warn() { echo "warning: $to not notified: $*; the handoff is stored" >&2; }
-# The sub-coordinator that launched the writer (its row's parent), else the task's live sub-coordinator.
+# The sub-coordinator that launched the writer (its row's parent), else the task's newest one. A done or waiting
+# thread is still a target: a send to a finished thread starts a new turn. Stopped and failed ones are not.
 sub_thread() {
   local self=${T3CODE_THREAD_ID:-} parent="" line subs=""
   [ -f "$dir/agents.tsv" ] || return 0
@@ -52,7 +53,7 @@ sub_thread() {
     agent_row "$line"
     [ -n "$self" ] && [ "$F8" = "$self" ] && parent=$F10
     [ "$F1" = sub-coordinator ] || continue
-    case "$F11" in running|waiting) subs="$subs $F8" ;; esac
+    case "$F11" in stopped|failed) ;; *) subs="$subs $F8" ;; esac
   done < "$dir/agents.tsv"
   case " $subs " in *" $parent "*) [ -n "$parent" ] && [ "$parent" != - ] && { echo "$parent"; return; } ;; esac
   echo "${subs##* }"
@@ -62,7 +63,7 @@ notify() {
   local target="" self=${T3CODE_THREAD_ID:-} t3 parent
   case "$to" in
     coordinator) [ -f "$DATA/coordinator-thread" ] && read -r target < "$DATA/coordinator-thread" ;;
-    sub-coordinator) target=$(sub_thread) ;;
+    sub-coordinator) target=$(sub_thread); [ -n "$target" ] || { warn "no sub-coordinator thread on record"; return 0; } ;;
     *) return 0 ;;
   esac
   # No thread on record: a terminal runtime, where the inbox is the only return path.

@@ -59,12 +59,14 @@ while IFS= read -r line || [ -n "$line" ]; do
   section=$(needs "$h")
   [ -z "$section" ] || printf '%s\n' "$section"
   [ "$peek" = 0 ] && [ -f "$dir/task.md" ] || continue
-  # The sender's row is done: a sub-coordinator, or a fast worker (a worker the coordinator launched itself).
-  case "$from" in sub-coordinator|worker) ;; *) continue ;; esac
+  [ "$from" = sub-coordinator ] && [ -n "$section" ] && "$SCRIPTS/task-set.sh" "$dir" needs_developer yes >&2
+  # A fast worker (launched by the coordinator itself) is done. A sub-coordinator waits: its thread lives until
+  # cleanup, and a done row would stop its workers' handoffs from waking it. An interim handoff changes nothing.
+  case "$from" in sub-coordinator) state=waiting ;; worker) state=done ;; *) continue ;; esac
+  case "$(first_line "$h")" in Interim:*) continue ;; esac
   thread=$(R=$from awk -F'\t' '$1==ENVIRON["R"] && (ENVIRON["R"]=="sub-coordinator" || NF<10 || $10=="-") &&
     $11!="failed" && $11!="stopped" { t=$8 } END { print t }' "$dir/agents.tsv" 2>/dev/null)
-  [ -z "$thread" ] || "$SCRIPTS/agent-set.sh" "$dir" "$thread" state done >&2
-  [ "$from" = sub-coordinator ] && [ -n "$section" ] && "$SCRIPTS/task-set.sh" "$dir" needs_developer yes >&2
+  [ -z "$thread" ] || "$SCRIPTS/agent-set.sh" "$dir" "$thread" state "$state" >&2
 done < <(unseen)
 [ "$shown" -gt 0 ] || { echo "nothing new"; exit 0; }
 [ "$peek" = 0 ] || exit 0

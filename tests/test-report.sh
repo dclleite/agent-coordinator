@@ -29,7 +29,7 @@ sed -n '1,4p' "$T/h1" > "$T/want"
   echo "ABC-123 · worker: Worker finished: tests green."; } > "$T/want-all"
 eq "each line once, the section word for word" "$(cat "$T/want-all")" "$out"
 eq "all seen" 0 "$(grep -c $'\t0$' "$COORD_DATA/inbox.tsv")"
-eq "sub-coordinator done" done "$(awk -F'\t' '$8=="thr_sub" {print $11}' "$D/agents.tsv")"
+eq "sub-coordinator waiting, not done" waiting "$(awk -F'\t' '$8=="thr_sub" {print $11}' "$D/agents.tsv")"
 eq "worker untouched" running "$(awk -F'\t' '$8=="thr_w" {print $11}' "$D/agents.tsv")"
 eq "needs the developer" yes "$(field "$D/task.md" needs_developer)"
 ok "board rebuilt with the task under needs you" sh -c "sed -n '/^## Needs you/,/^## Running/p' '$COORD_DATA/board.md' | grep -q '^- ABC-123'"
@@ -41,6 +41,16 @@ $S/task-set.sh "$D" needs_developer no
 printf 'Round two done.\n' | $S/handoff-write.sh "$D" sub-coordinator coordinator >/dev/null
 eq "plain handoff" "ABC-123 · sub-coordinator: Round two done." "$($S/report.sh)"
 eq "needs_developer kept" no "$(field "$D/task.md" needs_developer)"
+
+# An interim handoff leaves the sender's state as it is.
+$S/agent-set.sh "$D" thr_sub state running >/dev/null 2>&1
+printf 'Interim: waiting on the worker.\n' | $S/handoff-write.sh "$D" sub-coordinator coordinator >/dev/null
+$S/report.sh >/dev/null
+eq "interim keeps the state" running "$(awk -F'\t' '$8=="thr_sub" {print $11}' "$D/agents.tsv")"
+printf 'Interim: still pushing.\n' | $S/handoff-write.sh "$D" sub-coordinator coordinator >/dev/null
+printf 'Final.\n' | $S/handoff-write.sh "$D" sub-coordinator coordinator >/dev/null
+$S/report.sh >/dev/null
+eq "a final handoff after an interim sets waiting" waiting "$(awk -F'\t' '$8=="thr_sub" {print $11}' "$D/agents.tsv")"
 
 # A line whose handoff is gone is shown once and marked.
 printf '2026-01-01T00:00:00+00:00\ttasks/company/gone\t01-x-to-coordinator.md\tx\t0\n' >> "$COORD_DATA/inbox.tsv"

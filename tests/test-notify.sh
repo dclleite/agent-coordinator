@@ -31,6 +31,20 @@ ok "a handoff to the sub-coordinator passes without an inbox line" $S/notify-che
 $S/handoff-write.sh "$D" worker sub-coordinator < "$T/body" >/dev/null
 eq "unknown writer: the live sub-coordinator" 1 "$(grep -c '^thread send sub-thr ' "$FAKE_LOG")"
 
+# A sub-coordinator whose row is done or waiting is still woken; a stopped one is not, and the skip warns.
+for st in done waiting; do
+  $S/agent-set.sh "$D" sub-thr state "$st" >/dev/null 2>&1; : > "$FAKE_LOG"
+  T3CODE_THREAD_ID=work-thr $S/handoff-write.sh "$D" returns sub-coordinator < "$T/body" >/dev/null
+  eq "sub-coordinator $st: still notified" 1 "$(grep -c '^thread send sub-thr ' "$FAKE_LOG")"
+done
+$S/agent-set.sh "$D" sub-thr state stopped >/dev/null 2>&1; : > "$FAKE_LOG"
+F=$(T3CODE_THREAD_ID=work-thr $S/handoff-write.sh "$D" returns sub-coordinator < "$T/body" 2>"$T/err"); rc=$?
+eq "sub-coordinator stopped: exit 0" 0 "$rc"
+ok "sub-coordinator stopped: written" test -f "$F"
+eq "sub-coordinator stopped: no send" 0 "$(sends)"
+ok "sub-coordinator stopped: warned" grep -q 'sub-coordinator not notified: no sub-coordinator thread' "$T/err"
+$S/agent-set.sh "$D" sub-thr state running >/dev/null 2>&1
+
 # The sub-coordinator storing a worker's handoff for itself sends nothing.
 : > "$FAKE_LOG"
 T3CODE_THREAD_ID=sub-thr $S/handoff-write.sh "$D" worker sub-coordinator < "$T/body" >/dev/null
