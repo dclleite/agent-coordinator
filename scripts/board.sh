@@ -64,7 +64,13 @@ md=$(mktemp "$DATA/.board-md.XXXXXX") || die 1 "cannot write in $DATA"
 js=$(mktemp "$DATA/.board-json.XXXXXX") || die 1 "cannot write in $DATA"
 parts=$(mktemp -d "$DATA/.board-parts.XXXXXX") || die 1 "cannot write in $DATA"
 trap 'rm -rf "$md" "$js" "$parts"' EXIT
-: > "$parts/needs"; : > "$parts/running"; : > "$parts/problems"; : > "$parts/problems.json"
+: > "$parts/needs"; : > "$parts/running"; : > "$parts/problems"; : > "$parts/problems.json"; : > "$parts/loops"
+# thread<TAB>service for every thread a service binding names: that service's loop, not an agent of the task that started it.
+for f in "$DATA"/services/*.conf; do
+  [ -f "$f" ] || continue
+  sed -n 's/^threads=//p' "$f" | head -1 | tr ',' '\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' |
+    awk -v s="$(basename "$f" .conf)" 'NF { print $0 "\t" s }'
+done > "$parts/loopmap"
 
 # Open tasks, needs-you first, then oldest first.
 for t in "$DATA"/tasks/*/*/task.md; do
@@ -88,6 +94,9 @@ while IFS= read -r d; do
   fi
   [ "$stage" != done ] || problem stage-done-open "$name: stage is done and status is open"
   recent=$(find "$d/ledger.md" "$d/handoffs" -mmin -"$stale" ! -name '.*' 2>/dev/null | head -1)
+  # A running row whose thread completed, with no handoff after the last brief, is an agent that stopped without reporting.
+  quiet=no; nb=$(ls -t "$d"/briefs/*.md 2>/dev/null | head -1); nh=$(ls -t "$d"/handoffs/*.md 2>/dev/null | head -1)
+  if [ -n "$nb" ] && { [ -z "$nh" ] || [ "$nb" -nt "$nh" ]; }; then quiet=yes; fi
 
   agents_json="" tree=""
   if [ -f "$d/agents.tsv" ]; then
@@ -95,15 +104,26 @@ while IFS= read -r d; do
       [ -n "$line" ] || continue
       agent_row "$line"
       lv=""
+      loop=$(T=$F8 awk -F'\t' '$1 == ENVIRON["T"] { print $2; exit }' "$parts/loopmap")
       if [ "$F11" = running ]; then
         [ "$live" = 0 ] || lv=$("$SCRIPTS/live.sh" "$F8" 2>/dev/null || echo unknown)
-        [ -n "$recent" ] || problem stale-agent "$name: $F1 $F8 is running with no ledger or handoff activity for $stale minutes"
+        [ -n "$loop" ] || [ -n "$recent" ] || problem stale-agent "$name: $F1 $F8 is running with no ledger or handoff activity for $stale minutes"
+        [ "$lv" != completed ] || [ "$quiet" = no ] || [ -n "$loop" ] ||
+          problem stopped-agent "$name: $F1 $F8 is recorded running, its thread has completed and no handoff came after the last brief"
+      fi
+      # Settled is the runtime's word for "out of the sidebar"; a loop thread is never settled.
+      if [ "$live" = 1 ] && [ "$F11" = done ] && [ -z "$loop" ] && [ "$("$SCRIPTS/live.sh" --settled "$F8" 2>/dev/null)" = no ]; then
+        problem done-not-settled "$name: $F1 $F8 is done and its thread is not settled"
       fi
       if [ "$F6" != "-" ] && [ -n "$F6" ]; then folder=$(basename "$F6"); else folder=$(basename "$F5"); fi
       # A row written before the state column reads unknown; board.json keeps that value for the panel.
       st=$F11; [ "$st" != unknown ] || st="state not recorded"
       text="$F1 · $F2 $F3 $F4 · $folder · $st${lv:+ (live: $lv)}"
-      tree=$tree$(printf '%s\t%s\t%s\t%s' "$F8" "$F10" "$text" "$F11")$'\n'
+      if [ -n "$loop" ]; then
+        printf '%s\t%s\n' "$loop" "$text · started by $name" >> "$parts/loops"
+      else
+        tree=$tree$(printf '%s\t%s\t%s\t%s' "$F8" "$F10" "$text" "$F11")$'\n'
+      fi
       a=$(printf '{"role": %s, "provider": %s, "model": %s, "effort": %s, "repo": %s, "worktree": %s, "branch": %s, "thread": %s, "parent": %s, "state": %s, "live": %s}' \
         "$(j "$F1")" "$(j "$F2")" "$(j "$F3")" "$(j "$F4")" "$(j "$F5")" "$(j "$F6")" "$(j "$F7")" "$(j "$F8")" "$(j "$F10")" "$(j "$F11")" "$(j "$lv")")
       agents_json=${agents_json:+$agents_json, }$a
@@ -187,6 +207,11 @@ problems_json=$(paste -sd, "$parts/problems.json" 2>/dev/null)
       $1 == "verb" { vb = vb (vb == "" ? "" : ", ") $2 }
       END { flush(); if (n == "") print "None registered." }'
   else echo "None registered."; fi
+  # A service's loops are listed here, apart from the agents of the task that started them.
+  if [ -s "$parts/loops" ]; then
+    echo; echo "Loops:"
+    sort -t$'\t' -k1,1 -s "$parts/loops" | awk -F'\t' '{ print "- " $1 ": " $2 }'
+  fi
   echo; echo "## Machine"; echo
   if [ -n "$health" ]; then
     # All readings ok: one line with the two that matter. Otherwise only the readings that are not ok.

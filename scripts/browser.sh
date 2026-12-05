@@ -33,25 +33,57 @@ age() { # seconds since the oldest process of that browser started
     END { print m + 0 }'
 }
 # The tool's CLI can only stop every browser at once; its daemon socket also accepts a per-browser stop.
+# When that stop fails, the browser's own processes are stopped; a daemon that gave no answer is wedged and restarted.
 stop_name() {
   valid_name "$1"
   list | grep -qxF -- "$1" || { echo "not running: $1"; return 0; }
   need_tool
-  [ -S "$BROWSER_HOME/daemon.sock" ] || [ -e "$BROWSER_HOME/daemon.sock" ] || die 1 "daemon socket missing; $1 left running"
-  command -v node >/dev/null 2>&1 || die 1 "node not found; $1 left running"
-  B=$1 node -e '
+  local rc=3
+  if { [ -S "$BROWSER_HOME/daemon.sock" ] || [ -e "$BROWSER_HOME/daemon.sock" ]; } && command -v node >/dev/null 2>&1; then
+    B=$1 node -e '
     const s = require("net").connect(process.env.BROWSER_HOME + "/daemon.sock");
     const id = "coord-" + process.pid; let buf = "";
     const done = (c, m) => { if (m) console.error(m); s.destroy(); process.exit(c); };
-    setTimeout(() => done(1, "no answer from the browser daemon"), 15000);
-    s.on("error", e => done(1, e.message));
+    setTimeout(() => done(3, "no answer from the browser daemon"), 15000);
+    s.on("error", e => done(3, e.message));
     s.on("connect", () => s.write(JSON.stringify({ id, type: "browser-stop", browser: process.env.B }) + "\n"));
     s.on("data", d => { buf += d; let i;
       while ((i = buf.indexOf("\n")) >= 0) { const l = buf.slice(0, i); buf = buf.slice(i + 1);
         let m; try { m = JSON.parse(l); } catch (e) { continue; }
         if (m.type === "error") done(1, m.message || "daemon error");
-        if (m.type === "complete") done(m.success ? 0 : 1); } });' || die 1 "could not stop $1"
-  echo "stopped: $1"
+        if (m.type === "complete") done(m.success ? 0 : 1); } });'
+    rc=$?
+  fi
+  [ $rc -ne 0 ] || { echo "stopped: $1"; return 0; }
+  [ $rc -ne 3 ] || reset_daemon
+  kill_browser "$1" || die 1 "could not stop $1"
+  echo "stopped: $1 (its processes; the daemon did not stop it)"
+}
+# kill_browser <name>: TERM, then KILL, every process of that browser's profile; fails while one is left.
+kill_browser() {
+  local pat="$BROWSER_HOME/browsers/$1/chromium-profile" i
+  pkill -TERM -f -- "$pat" 2>/dev/null
+  for i in 1 2 3 4 5 6 7 8 9 10; do list | grep -qxF -- "$1" || return 0; sleep 0.3; done
+  pkill -KILL -f -- "$pat" 2>/dev/null; sleep 0.3
+  ! list | grep -qxF -- "$1"
+}
+# reset_daemon: stops the daemon's process group, only while daemon.pid still names the tool's daemon, then clears
+# its socket and pid file so the tool's next call starts a fresh one.
+reset_daemon() {
+  local pid pg i
+  read -r pid < "$BROWSER_HOME/daemon.pid" 2>/dev/null || pid=""
+  case "$pid" in ''|*[!0-9]*|0|1) pid="" ;; esac
+  is_daemon() { [ -n "$pid" ] && ps -o args= -p "$pid" 2>/dev/null | grep -qF -- "$BROWSER_HOME/daemon"; }
+  if is_daemon; then
+    pg=$(ps -o pgid= -p "$pid" 2>/dev/null | tr -d ' ')
+    if [ "$pg" = "$pid" ]; then kill -TERM -- "-$pid" 2>/dev/null; else kill -TERM "$pid" 2>/dev/null; fi
+    for i in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$pid" 2>/dev/null || break; sleep 0.3; done
+    if kill -0 "$pid" 2>/dev/null; then
+      if [ "$pg" = "$pid" ]; then kill -KILL -- "-$pid" 2>/dev/null; else kill -KILL "$pid" 2>/dev/null; fi
+    fi
+    echo "browser daemon $pid gave no answer: stopped" >&2
+  fi
+  is_daemon || rm -f "$BROWSER_HOME/daemon.sock" "$BROWSER_HOME/daemon.pid"
 }
 
 case "${1:-}" in

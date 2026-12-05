@@ -135,3 +135,32 @@ i=0; until pgrep -f 'sleep 4501' >/dev/null || [ $i -ge 30 ]; do sleep 0.1; i=$(
 kill -TERM "$sp"; wait "$sp" 2>/dev/null
 ok "sweep killed: the command is gone" gone 'sleep 4502'
 ok "sweep killed: its child is gone" gone 'sleep 4501'
+
+# Containers: the shipped row lists each one by name, full id and short id, so a container recorded by any of them is alive.
+cp "$ROOT/config/resources.tsv" "$FIX/config/resources.tsv"
+DK=$_TMPROOT/dockerbin; mkdir -p "$DK"
+cat > "$DK/docker" <<'F'
+#!/bin/bash
+case "$1" in
+  ps) [ "$2" = -q ] && { echo 0123456789ab; echo fedcba987654; exit 0; }
+      printf 'app-db\t0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\t0123456789ab\n'
+      printf 'other\tfedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210\tfedcba987654\n' ;;
+  stop) echo "$2" >> "$FIX/docker-stops.log" ;;
+esac
+F
+chmod +x "$DK/docker"; export FIX
+N=$($S/task-new.sh personal - named "Named container")
+$S/resource-add.sh "$N" containers app-db thr_n >/dev/null
+$S/resource-add.sh "$N" containers fedcba987654 thr_n >/dev/null
+$S/resource-add.sh "$N" containers ended-db thr_n >/dev/null
+out=$(PATH=$DK:$PATH $S/sweep.sh "$N")
+ok "a container recorded by name is alive" grep -qx 'containers app-db: kept, needs --confirmed' <<< "$out"
+ok "a container recorded by short id is alive" grep -qx 'containers fedcba987654: kept, needs --confirmed' <<< "$out"
+ok "a container not listed is gone" grep -qx 'containers ended-db: already gone' <<< "$out"
+PATH=$DK:$PATH $S/sweep.sh "$N" --confirmed >/dev/null
+eq "confirmed: stopped by the recorded name" "app-db|fedcba987654" "$(paste -sd'|' - < "$FIX/docker-stops.log")"
+eq "count still counts containers" 2 "$(PATH=$DK:$PATH $S/sweep.sh --run containers count)"
+$S/task-set.sh "$N" status closed
+N2=$($S/task-new.sh personal - named2 "Owned by name"); $S/resource-add.sh "$N2" containers app-db thr_n >/dev/null
+eq "orphans: one owned by name is not listed, the other by its name" "containers	other" \
+  "$(PATH=$DK:$PATH $S/sweep.sh --orphans | grep '^containers')"

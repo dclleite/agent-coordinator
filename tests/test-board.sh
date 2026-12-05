@@ -158,3 +158,43 @@ i=0; until pgrep -f 'sleep 4403' >/dev/null || [ $i -ge 30 ]; do sleep 0.1; i=$(
 kill -TERM "$bp"; wait "$bp" 2>/dev/null
 ok "board killed: the reading is gone" gone 'sleep 4404'
 ok "board killed: its child is gone" gone 'sleep 4403'
+
+# --live flags: a running row whose thread completed with no handoff after the last brief, a done thread not settled.
+# A thread a service binding names is that service's loop: listed under Services, never flagged.
+sed -i.bak '/^STALE_AGENT_MIN=/d' "$COORD_ROOT/config/health.conf"
+$S/task-set.sh "$D" status closed; $S/task-set.sh "$C" status closed
+L=$($S/task-new.sh personal - flags "Live flags")
+mkdir -p "$L/briefs"; printf 'brief\n' > "$L/briefs/01-w.md"
+$S/agent-add.sh "$L" sub-coordinator codex m medium "$PE/app" - - thr_lsub
+$S/agent-add.sh "$L" worker codex m low "$PE/app" - - thr_stop thr_lsub
+$S/agent-add.sh "$L" worker codex m low "$PE/app" - - thr_fin thr_lsub; $S/agent-set.sh "$L" thr_fin state done
+$S/agent-add.sh "$L" worker codex m low "$PE/app" - - thr_gone thr_lsub; $S/agent-set.sh "$L" thr_gone state done
+$S/agent-add.sh "$L" worker codex m low "$PE/app" - - thr_loop thr_lsub
+mkdir -p "$COORD_DATA/services"; printf 'scope=personal\nthreads=thr_other, thr_loop\n' > "$COORD_DATA/services/acme.conf"
+cat > "$T/t3" <<'F'
+#!/bin/bash
+for a; do id=$a; done
+case $id in thr_stop|thr_loop|thr_fin) st=completed ;; *) st=idle ;; esac
+case $id in thr_fin) se=false ;; *) se=true ;; esac
+printf '{"thread":{"threadId":"%s","status":"%s","settled":%s},"messages":[]}\n' "$id" "$st" "$se"
+F
+chmod +x "$T/t3"
+COORD_T3=$T/t3 $S/board.sh --live
+ok "stopped: completed with no handoff after the brief" grep -q '^- stopped-agent: flags: worker thr_stop is recorded running' "$M"
+ok "done, not settled" grep -q '^- done-not-settled: flags: worker thr_fin is done and its thread is not settled$' "$M"
+fails 1 "a settled done thread is not flagged" grep -q 'thr_gone' "$M"
+fails 1 "a loop is never flagged" grep -q 'stopped-agent: .*thr_loop' "$M"
+ok "the loop under Services" sh -c "sed -n '/^## Services/,/^## /p' '$M' | grep -q '^- acme: worker · codex m low · app · running (live: completed) · started by flags$'"
+eq "the loop is not in the task's tree" 1 "$(sed -n '/^### flags/,/^## /p' "$M" | grep -c '(live: completed)')"
+ok "flags in JSON" grep -qF '{"kind": "done-not-settled"' "$J"
+ok "still JSON with flags" valid_json "$J"
+# A handoff written after the brief: the agent reported, so it is not flagged as stopped.
+sleep 1; printf 'Done.\n' | $S/handoff-write.sh "$L" worker sub-coordinator >/dev/null 2>&1
+COORD_T3=$T/t3 $S/board.sh --live
+fails 1 "a handoff after the brief clears the stopped flag" grep -q 'stopped-agent' "$M"
+$S/board.sh
+fails 1 "without --live no runtime flag" grep -q 'done-not-settled' "$M"
+eq "settled: yes" yes "$(COORD_T3=$T/t3 $S/live.sh --settled thr_x)"
+eq "settled: no" no "$(COORD_T3=$T/t3 $S/live.sh --settled thr_fin)"
+eq "settled of a process: unknown" unknown "$(COORD_T3=$T/t3 $S/live.sh --settled pid:1)"
+eq "settled with no runtime: unknown" unknown "$(COORD_T3= $S/live.sh --settled thr_x)"

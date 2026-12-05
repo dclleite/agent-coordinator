@@ -1,13 +1,15 @@
 #!/bin/bash
 # guard.sh            PreToolUse hook: reads one tool call as JSON on stdin and allows, warns or blocks it.
-# guard.sh claim      records the current thread as the coordinator's.
+# guard.sh claim      records the current thread as the coordinator's, and lists agents still under the previous one.
+# guard.sh replay < inputs   judges each line (a hook input as JSON, then optional tab-separated labels) without logging,
+#                            and counts "labels -> verdict"; the log keeps no inputs, so they are rebuilt from transcripts.
 set -u
 
 # Fast path, no fork: the hook fires on every tool call of every session in this folder.
 _dir=${0%/*}; [ "$_dir" != "$0" ] || _dir=.
 _data=${COORD_DATA:-${COORD_ROOT:-$_dir/..}/.private}
 _thread=${T3CODE_THREAD_ID:-${CLAUDE_CODE_SESSION_ID:-}}
-if [ "${1:-}" != claim ] && [ "${COORD_ROLE:-}" != coordinator ]; then
+if [ "${1:-}" != claim ] && [ "${1:-}" != replay ] && [ "${COORD_ROLE:-}" != coordinator ]; then
   [ -f "$_data/coordinator-thread" ] || exit 0
   _claimed=; read -r _claimed < "$_data/coordinator-thread" || true
   [ -n "$_claimed" ] || exit 0
@@ -20,10 +22,33 @@ if [ "${1:-}" = claim ]; then
   [ $# -eq 1 ] || die 2 "usage: guard.sh claim"
   [ -n "$_thread" ] || die 2 "no thread id: neither T3CODE_THREAD_ID nor CLAUDE_CODE_SESSION_ID is set"
   [ -d "$DATA" ] || die 2 "no data folder: $DATA"
+  prev=; [ -f "$DATA/coordinator-thread" ] && read -r prev < "$DATA/coordinator-thread"
   printf '%s\n' "$_thread" > "$DATA/coordinator-thread"
-  echo "coordinator-thread=$_thread"; exit 0
+  echo "coordinator-thread=$_thread"
+  # Their handoffs now wake the new thread (handoff-write.sh reads the file), but the runtime still reports to the old one.
+  if [ -n "$prev" ] && [ "$prev" != "$_thread" ]; then
+    for a in "$DATA"/tasks/*/*/agents.tsv; do
+      [ -f "$a" ] || continue
+      while IFS= read -r line || [ -n "$line" ]; do
+        [ -n "$line" ] || continue; agent_row "$line"
+        [ "$F10" = "$prev" ] && { [ "$F11" = running ] || [ "$F11" = waiting ]; } || continue
+        printf 'under the previous thread: %s %s %s (%s)\n' "${a%/agents.tsv}" "$F1" "$F8" "$F11"
+      done < "$a"
+    done
+  fi
+  exit 0
 fi
-[ $# -eq 0 ] || die 2 "usage: guard.sh < hook-input | guard.sh claim"
+if [ "${1:-}" = replay ]; then
+  [ $# -eq 1 ] || die 2 "usage: guard.sh replay < inputs"
+  while IFS= read -r line || [ -n "$line" ]; do
+    [ -n "$line" ] || continue
+    json=${line%%$'\t'*}; labels=; [ "$json" = "$line" ] || labels=${line#*$'\t'}
+    v=$(printf '%s' "$json" | GUARD_DRY=1 COORD_ROLE=coordinator "$0")
+    printf '%s -> %s\n' "${labels:-?}" "${v:-allow}" | tr '\t' ' '
+  done | sort | uniq -c | sort -rn
+  exit 0
+fi
+[ $# -eq 0 ] || die 2 "usage: guard.sh < hook-input | guard.sh claim | guard.sh replay < inputs"
 # Without awk nothing can be parsed; a guard that breaks every session is worse than none.
 command -v awk >/dev/null 2>&1 || exit 0
 
@@ -39,6 +64,7 @@ trap 'rm -rf "$tmp"' EXIT
 cat > "$tmp/in"
 
 log() {
+  if [ -n "${GUARD_DRY:-}" ]; then printf '%s %s %s\n' "$1" "$2" "$3"; return 0; fi
   [ -d "$DATA" ] || return 0
   printf '%s\t%s\t%s\t%s\n' "$(now)" "$1" "$2" "$3" >> "$DATA/guard.log" 2>/dev/null || true
 }
@@ -136,8 +162,55 @@ allowed_script() {
   case "$w" in /*) ;; *) w=$cwd/$w ;; esac
   dir=$(physical "${w%/*}")
   [ -n "$dir" ] && [ "$dir" = "$(physical "$ROOT/scripts")" ] || return 1
-  case "${w##*/}" in dispatch.sh|report.sh|status.sh|hold.sh|service.sh|panel.sh|guard.sh) return 0 ;; esac
+  case "${w##*/}" in dispatch.sh|report.sh|notify-check.sh|status.sh|hold.sh|service.sh|panel.sh|guard.sh) return 0 ;; esac
   return 1
+}
+
+# path_ok <word> <has-variable>: a word that names a path names one inside the folder; a variable's value is unknown.
+path_ok() {
+  [ "$2" = 0 ] || return 1
+  case "$1" in -*) return 0 ;; "~") set -- "$HOME" 0 ;; "~/"*) set -- "$HOME/${1#"~/"}" 0 ;; esac
+  case "$1" in /*|.*|*/*) ;; *) [ -e "$cwd/$1" ] || return 0 ;; esac
+  inside "$1" "$ROOT" "$DATA"
+}
+
+# readonly_ok <name> <word:has-variable>...: a command that only reads, on paths inside the folder.
+readonly_ok() {
+  local c=$1 a w v n=0 pat=1 git_sub="" skip=0; shift
+  case "$c" in */*) return 1 ;; esac
+  case "$c" in
+    echo|printf|pwd|date|true|df) return 0 ;;
+    tr) for a in "$@"; do [ "${a##*:}" = 0 ] || return 1; done; return 0 ;;
+    cd) [ $# -eq 1 ] && path_ok "${1%:*}" "${1##*:}" || return 1
+        w=${1%:*}; case "$w" in /*) ;; *) w=$cwd/$w ;; esac
+        # Later words in the same call are read from there.
+        w=$(physical "$w"); [ -n "$w" ] && cwd=$w; return 0 ;;
+    cat|head|tail|wc|ls|sort|uniq|cut|stat|file|du|basename|dirname|realpath|find|git) pat=0 ;;
+    grep|egrep|fgrep|rg|jq|sed) ;;
+    *) return 1 ;;
+  esac
+  for a in "$@"; do
+    w=${a%:*}; v=${a##*:}
+    if [ "$skip" = 1 ]; then skip=0; [ "$v" = 0 ] || return 1; continue; fi
+    case "$c:$w" in
+      sed:-i*|sed:--in-place*|sort:-o*|sort:--output*|git:--output*|find:-exec*|find:-ok*|find:-delete|find:-fprint*|find:-fls) return 1 ;;
+      grep:-e|grep:-f|egrep:-e|fgrep:-e|rg:-e|rg:-f|sed:-e|sed:-f|grep:--regexp*|rg:--regexp*) pat=0; [ "$w" = -f ] && continue; skip=1; continue ;;
+      grep:-[ABCm]|egrep:-[ABCm]|rg:-[ABCmgtT]|cut:-[dfc]|head:-[nc]|tail:-[nc]|jq:--arg|jq:--argjson) skip=1; continue ;;
+      git:-C) [ -z "$git_sub" ] && { skip=2; continue; } ;;
+    esac
+    if [ "$skip" = 2 ]; then skip=0; path_ok "$w" "$v" || return 1; continue; fi
+    case "$w" in -*) continue ;; esac
+    if [ "$c" = git ] && [ -z "$git_sub" ]; then
+      case "$w" in status|log|diff|show|rev-parse|ls-files|blame|describe|shortlog) git_sub=$w; continue ;; *) return 1 ;; esac
+    fi
+    if [ "$c" = sed ] && [ "$pat" = 1 ]; then
+      # w and e write a file or run a command from inside a sed script.
+      printf '%s' "$w" | grep -Eq '(^|[;{}/0-9$[:space:]])[weW]([[:space:]]|$)' && return 1
+    fi
+    if [ "$pat" = 1 ] && [ "$n" = 0 ]; then n=1; [ "$v" = 0 ] || [ "$c" = sed ] || return 1; continue; fi
+    path_ok "$w" "$v" || return 1
+  done
+  [ "$c" != git ] || [ -n "$git_sub" ]
 }
 
 # Prints "CMD <word>" per simple command, "IN <path>" per input redirection, "REJECT <why>" on anything else.
@@ -146,15 +219,17 @@ shell_parts() {
   function endword() {
     if (!inw) return
     if (index(w, "\n")) print "REJECT\tnewline in a word"
+    if (redir == "in" && wv) print "REJECT\tvariable"
     if (redir == "in") print "IN\t" w
     else if (redir == "out") { if (w != "/dev/null") print "REJECT\tredirection" }
     else if (redir == "hd") { hq[++nh] = w; hquote[nh] = wq; hstrip[nh] = hs }
     else if (redir == "str") { }
     else if (idx == 0 && !wq && w ~ /^[A-Za-z_][A-Za-z0-9_]*=/) print "REJECT\tassignment"
     else if (idx == 0 && !wq && (w == "bash" || w == "sh")) idx = -1
-    else { if (idx <= 0) print "CMD\t" w; else print "ARG\t" w; idx = 1 }
-    if (redir != "") redir = ""; w = ""; inw = 0; wq = 0
+    else { if (idx <= 0) print "CMD\t" w; else print "ARG\t" w "\t" wv; idx = 1 }
+    if (redir != "") redir = ""; w = ""; inw = 0; wq = 0; wv = 0
   }
+  function isvar(k) { return substr(s, k, 1) == "$" && substr(s, k + 1, 1) ~ /[A-Za-z_{0-9?#@*!$-]/ }
   function endcmd() { endword(); if (idx < 0) print "REJECT\tshell"; idx = 0 }
   function heredocs(   j, line, e, del) {
     for (j = 1; j <= nh; j++) {
@@ -188,6 +263,7 @@ shell_parts() {
           if (c == "\"") break
           if (c == "\\") { i++; w = w substr(s, i, 1); continue }
           if (c == "`" || substr(s, i, 2) == "$(") print "REJECT\tsubstitution"
+          if (isvar(i)) wv = 1
           w = w c
         }
         if (i > L) { print "REJECT\tunterminated quote"; exit }
@@ -200,7 +276,8 @@ shell_parts() {
       } else if (c == " " || c == "\t") { endword()
       } else if (c == "\n") { endcmd(); i++; heredocs(); i--
       } else if (c == ";" || c == "|" || (c == "&" && substr(s, i+1, 1) != ">")) {
-        endcmd(); if (substr(s, i+1, 1) == c || (c == "|" && substr(s, i+1, 1) == "&")) i++
+        endcmd(); if (c == "|" && substr(s, i+1, 1) != "|") print "PIPE"
+        if (substr(s, i+1, 1) == c || (c == "|" && substr(s, i+1, 1) == "&")) i++
       } else if (c == "<" || c == ">" || c == "&") {
         if (inw && w ~ /^[0-9]+$/ && !wq) { w = ""; inw = 0 } else endword()
         op = c; while (index("<>&|-", substr(s, i+1, 1)) && length(op) < 3) { i++; op = op substr(s, i, 1) }
@@ -211,7 +288,7 @@ shell_parts() {
         else if (op ~ /[<>]&$/ && substr(s, i+1) ~ /^([0-9]+|-)([^0-9A-Za-z_]|$)/) {
           while (substr(s, i+1, 1) ~ /[0-9-]/) i++ }
         else redir = "out"
-      } else { w = w c; inw = 1 }
+      } else { if (isvar(i)) wv = 1; w = w c; inw = 1 }
     }
     endcmd()
     if (redir != "") print "REJECT\tredirection"
@@ -230,12 +307,24 @@ case "$tool" in
       END { exit !r }' "$tmp/parts" && remind=1
     if grep -q '^REJECT' "$tmp/parts" || ! grep -q '^CMD' "$tmp/parts"; then rule=shell
     else
-      while IFS=$'\t' read -r kind word; do
+      # One group per simple command: an allowed script, or a read-only command on paths inside the folder.
+      # A pipe never feeds a script: the developer's message reaches dispatch.sh from a file, with <.
+      judge() {
+        [ -n "$cmd" ] || return 0
+        if allowed_script "$cmd"; then [ "$piped" = 0 ] || return 1
+        else readonly_ok "$cmd" ${args[@]+"${args[@]}"} || return 1; fi
+        cmd=""; args=(); piped=0
+      }
+      cmd=""; args=(); piped=0; nextpiped=0
+      while IFS=$'\t' read -r kind word var; do
         case "$kind" in
-          CMD) allowed_script "$word" || { rule=shell; break; } ;;
+          CMD) judge || { rule=shell; break; }; cmd=$word; piped=$nextpiped; nextpiped=0 ;;
+          ARG) args+=("$word:${var:-0}") ;;
+          PIPE) nextpiped=1 ;;
           IN) inside "$word" "$ROOT" "$DATA" || { rule=shell; break; } ;;
         esac
       done < "$tmp/parts"
+      [ -n "$rule" ] || judge || rule=shell
     fi ;;
   Read|Grep|Glob|LS)
     p=$(get tool_input.file_path); [ -n "$p" ] || p=$(get tool_input.path); [ -n "$p" ] || p=$cwd
@@ -259,20 +348,23 @@ case "$tool" in
   mcp__t3*__t3_thread_interrupt|mcp__t3*__t3_pending_request|mcp__t3*__t3_thread_list|mcp__t3*__t3_thread_search|\
   mcp__t3*__t3_thread_organize|mcp__t3*__t3_thread_update|mcp__t3*__orchestrator_capabilities|\
   mcp__t3*__t3_project_list|mcp__t3*__t3_project_read|mcp__t3*__t3_project_create|\
-  mcp__t3*__html_preview|mcp__t3*__html_render) ;;
+  mcp__t3*__html_preview|mcp__t3*__html_render|mcp__t3*__request_secret) ;;
+  # Reading Slack is how a developer's link becomes context; posting stays a warning.
+  mcp__*slack*__slack_read_*|mcp__*slack*__slack_search_*|mcp__*slack*__slack_get_reactions|mcp__*slack*__slack_list_channel_members) ;;
   *) rule=tool ;;
 esac
 [ "$mode" != off ] || rule=""
 reminder="Coordinator guard: only with the developer's explicit word for this action, in this conversation."
 if [ -z "$rule" ]; then
-  [ "$remind" -eq 1 ] || exit 0
+  [ "$remind" -eq 1 ] || { [ -z "${GUARD_DRY:-}" ] || echo "$tool allow -"; exit 0; }
   log "$tool" remind confirm-word
+  [ -z "${GUARD_DRY:-}" ] || exit 0
   printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":%s}}\n' "$(json_str "$reminder")"
   exit 0
 fi
 
 case "$rule" in
-  shell) why="the coordinator runs only scripts/dispatch.sh, report.sh, status.sh, hold.sh, service.sh, panel.sh and guard.sh, each on its own" ;;
+  shell) why="the coordinator runs only scripts/dispatch.sh, report.sh, notify-check.sh, status.sh, hold.sh, service.sh, panel.sh and guard.sh, never fed by a pipe, and read-only commands on its own folder" ;;
   read) why="the coordinator reads and searches only inside its own folder" ;;
   write) why="the coordinator writes only message and context files inside its data folder" ;;
   *) why="$tool is not one of the coordinator's tools" ;;
@@ -281,8 +373,10 @@ line="Coordinator guard ($mode): $why. Delegate the work instead: scripts/dispat
 [ "$remind" -eq 0 ] || line="$reminder $line"
 if [ "$mode" = block ]; then
   log "$tool" block "$rule"
+  [ -z "${GUARD_DRY:-}" ] || exit 0
   printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":%s}}\n' "$(json_str "$line")"
 else
   log "$tool" warn "$rule"
+  [ -z "${GUARD_DRY:-}" ] || exit 0
   printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":%s}}\n' "$(json_str "$line")"
 fi

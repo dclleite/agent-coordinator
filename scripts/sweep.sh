@@ -77,6 +77,8 @@ is_protected() { # <id> <owner>
   [ -n "${2:-}" ] && [ "$2" != "-" ] && grep -qxF -- "$2" <<< "$PROT_THREADS"
 }
 load_protected() { PROT_PATHS=$(protected paths); PROT_THREADS=$(protected threads); }
+# A listing line may name one thing several ways, tab-separated (a container's name, full id and short id).
+listed() { ID=$1 awk -F'\t' '{ for (i = 1; i <= NF; i++) if ($i == ENVIRON["ID"]) f = 1 } END { exit !f }'; }
 
 case "${1:-}" in
 --readings)
@@ -121,7 +123,7 @@ case "${1:-}" in
     while IFS= read -r r; do
       split_row "$r"
       [ "$F2" = "$kind" ] || continue
-      grep -qxF -- "$F3" <<< "$all" || continue
+      listed "$F3" <<< "$all" || continue
       is_protected "$F3" "$F4" && continue
       printf '%s\t%s\t%s\n' "$F1" "$F2" "$F3"
     done <<< "$rows"
@@ -139,10 +141,13 @@ case "${1:-}" in
       owned=$(owned_ids "$kind")
       # The panel is the coordinator's own: left over only once panel.sh reap would stop it for being idle.
       [ "$kind" = panel ] && [ -z "$("$SCRIPTS/panel.sh" reap --dry-run 2>/dev/null)" ] && all=""
-      while IFS= read -r id; do
-        [ -n "$id" ] || continue
-        grep -qxF -- "$id" <<< "$owned" && continue
-        is_protected "$id" && continue
+      while IFS= read -r entry; do
+        [ -n "$entry" ] || continue
+        id=${entry%%$'\t'*}; mine=0
+        while IFS= read -r alias; do
+          if grep -qxF -- "$alias" <<< "$owned" || is_protected "$alias"; then mine=1; break; fi
+        done <<< "$(tr '\t' '\n' <<< "$entry")"
+        [ $mine -eq 0 ] || continue
         ids=${ids:+$ids$'\n'}$id
       done <<< "$all"
     fi
@@ -176,7 +181,7 @@ case "${1:-}" in
     if is_protected "$id" "$owner"; then echo "$kind $id: kept, protected by a service"; continue; fi
     alive=unknown
     if [ "$list" != "-" ] && all=$(run_cmd "$list"); then
-      if grep -qxF -- "$id" <<< "$all"; then alive=yes; else alive=no; fi
+      if listed "$id" <<< "$all"; then alive=yes; else alive=no; fi
     fi
     if [ $alive = no ]; then "$SCRIPTS/resource-done.sh" "$dir" "$kind" "$id" >/dev/null; echo "$kind $id: already gone"; continue; fi
     if [ "$class" = confirm ] && [ $confirmed -eq 0 ]; then echo "$kind $id: kept, needs --confirmed"; continue; fi

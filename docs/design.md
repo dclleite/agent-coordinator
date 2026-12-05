@@ -156,7 +156,7 @@ Unit and integration tests do not need the slot when the repository gives each w
 So coding runs in parallel, while demos and reviews take turns.
 Whoever switches the slot prints the exact commands it ran, so the developer can do it by hand when the switch fails.
 The switch must account for a shared database: migrations from one branch persist into the next.
-`review_slot` in `task.md` marks the holder; no script enforces the lock yet.
+`scripts/slot.sh` takes, shows and gives back the slot and refuses a second holder; `review_slot` in `task.md` mirrors it. The queue is not scripted: a refused taker waits.
 
 ## Visibility
 

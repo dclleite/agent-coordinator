@@ -54,10 +54,10 @@ ok "edit of a task record warned" warned "$(as_coord hook Edit "$(fp "$COORD_DAT
 ok "read outside the folder warned" warned "$(as_coord hook Read '{"file_path":"/etc/hosts"}')"
 ok "read escaping with .. warned" warned "$(as_coord hook Read "$(fp "$F/../x")")"
 ok "other tool warned" warned "$(as_coord hook WebFetch '{"url":"https://example.invalid"}')"
-ok "warn names the rule and the way out" grep -q 'runs only scripts/dispatch.sh.*Delegate the work instead: scripts/dispatch.sh' <<< "$(as_coord hook Bash "$(bash_in 'git status')")"
+ok "warn names the rule and the way out" grep -q 'runs only scripts/dispatch.sh.*Delegate the work instead: scripts/dispatch.sh' <<< "$(as_coord hook Bash "$(bash_in 'git push')")"
 
 : > "$COORD_DATA/guard.log"
-out=$(as_coord hook Bash "$(bash_in 'echo secret-input-text')")
+out=$(as_coord hook Bash "$(bash_in 'rm secret-input-text')")
 ok "warn is logged" logged 1
 fails 1 "the log never holds the input" grep -q 'secret-input-text' "$COORD_DATA/guard.log"
 eq "log line: time, tool, verdict, rule" "Bash warn shell" "$(cut -f2- "$COORD_DATA/guard.log" | tr '\t' ' ')"
@@ -124,3 +124,48 @@ for p in tasks/p/t/TASK.md tasks/p/t/Ledger.MD tasks/p/t/HANDOFFS/x.md public-al
   ok "block: write to $p refused" blocked "$(as_coord hook Write "$(fp "$COORD_DATA/$p")")"
 done
 eq "block: a message file is still allowed" "" "$(as_coord hook Write "$(fp "$COORD_DATA/msg.txt")")"
+
+# Read-only shell on the coordinator's own folder passes; writes, other folders and unknown values do not.
+printf 'GUARD_MODE=warn\n' > "$F/config/guard.conf"
+mkdir -p "$COORD_DATA/tasks/p/t/handoffs" "$_TMPROOT/out"; : > "$COORD_DATA/tasks/p/t/handoffs/01-a-to-b.md"
+for cmd in 'scripts/report.sh 2>&1 | head -60' 'scripts/status.sh --live 2>&1 | sed -n '"'"'/### X/,/^###/p'"'"' | head -12' \
+  'cat .private/tasks/p/t/handoffs/01-a-to-b.md' "sed -n '/msg 3/,\$p' .private/tasks/p/t/handoffs/01-a-to-b.md" \
+  'grep -rn -A2 "x\|y" .private/tasks --include=*.tsv 2>/dev/null' 'ls -t .private/tasks/p/t/handoffs | head -3' \
+  "cd $F && ls -t .private/tasks" 'wc -l .private/tasks/p/t/handoffs/*.md' 'git log --oneline -3' 'git -C . status --short' \
+  'jq -r .x .private/board.json' 'echo "exit=$?"' 'date; df -h /' 'scripts/notify-check.sh "coordinator-notify: handoff x"' \
+  'find .private/tasks -name "*.md" -mmin -60'; do
+  eq "read-only allowed: $cmd" "" "$(as_coord hook Bash "$(bash_in "$cmd")")"
+done
+for cmd in "cat $_TMPROOT/out/x" 'cat ~/.ssh/id_rsa' 'cat ../x' 'cat $HOME/x' 'cat "$T/x"' "cd $_TMPROOT/out && cat x" \
+  "sed -i '' s/a/b/ .private/board.md" "sed -n 's/a/b/w out' .private/board.md" 'sort -o .private/x .private/board.md' \
+  'find . -delete' 'find . -exec rm {} ;' 'git push' 'git branch -D x' 'git diff --output=x' 'scripts/dispatch.sh add x < $M' \
+  'cat m.md | scripts/dispatch.sh add x' 'grep -e x /etc/hosts' 'awk 1 .private/board.md' './cat x' 'printf x > .private/m.md' \
+  'T=.private/tasks; ls $T' 'for d in a; do ls; done' 'cp a .private/messages/b'; do
+  ok "warned: $cmd" warned "$(as_coord hook Bash "$(bash_in "$cmd")")"
+done
+eq "request_secret allowed" "" "$(as_coord hook mcp__t3-code__request_secret '{"label":"x"}')"
+eq "Slack read allowed" "" "$(as_coord hook mcp__plugin_slack_slack__slack_read_thread '{"channel_id":"C1"}')"
+eq "Slack search allowed" "" "$(as_coord hook mcp__plugin_slack_slack__slack_search_public '{"query":"x"}')"
+ok "Slack post warned" warned "$(as_coord hook mcp__plugin_slack_slack__slack_send_message '{"channel_id":"C1"}')"
+ok "Cron still warned" warned "$(as_coord hook CronCreate '{"cron":"* * * * *"}')"
+
+# Replay: each line judged with no log written, counted per before -> after.
+: > "$COORD_DATA/guard.log"
+{ printf '%s\tBash warn shell\n' "{\"tool_name\":\"Bash\",\"cwd\":\"$F\",\"tool_input\":{\"command\":\"scripts/report.sh | head\"}}"
+  printf '%s\tBash warn shell\n' "{\"tool_name\":\"Bash\",\"cwd\":\"$F\",\"tool_input\":{\"command\":\"scripts/report.sh | head -3\"}}"
+  printf '%s\tBash warn shell\n' "{\"tool_name\":\"Bash\",\"cwd\":\"$F\",\"tool_input\":{\"command\":\"git push\"}}"
+  printf '%s\n' '{"tool_name":"CronCreate","tool_input":{}}'
+  printf '%s\n' 'not json'; } > "$_TMPROOT/replay.tsv"
+out=$(T3CODE_THREAD_ID=thread:other "$G" replay < "$_TMPROOT/replay.tsv")
+eq "replay counts" "2 Bash warn shell -> Bash allow -|1 Bash warn shell -> Bash warn shell|1 ? -> CronCreate warn tool|1 ? -> - malformed input" \
+  "$(printf '%s\n' "$out" | sed 's/^ *//' | paste -sd'|' -)"
+ok "replay logs nothing" test ! -s "$COORD_DATA/guard.log"
+fails 2 "replay takes no argument" "$G" replay x
+
+# claim lists the agents still recorded under the previous coordinator thread.
+printf 'thread:old\n' > "$COORD_DATA/coordinator-thread"
+D=$COORD_DATA/tasks/personal/t1; mkdir -p "$D"
+printf 'sub-coordinator\tc\tm\tmedium\t/r\t-\t-\tthr_s\t-\tthread:old\trunning\nworker\tc\tm\tlow\t/r\t-\t-\tthr_w\t-\tthread:old\tdone\nworker\tc\tm\tlow\t/r\t-\t-\tthr_x\t-\tthread:else\twaiting\n' > "$D/agents.tsv"
+out=$(T3CODE_THREAD_ID=thread:new "$G" claim)
+eq "claim lists running children of the previous thread" "coordinator-thread=thread:new|under the previous thread: $D sub-coordinator thr_s (running)" "$(printf '%s\n' "$out" | paste -sd'|' -)"
+eq "claim again on the same thread lists nothing" "coordinator-thread=thread:new" "$(T3CODE_THREAD_ID=thread:new "$G" claim)"

@@ -73,3 +73,54 @@ NOTOOL=$(printf '%s' "$PATH" | tr ':' '\n' | while read -r d; do [ -x "$d/dev-br
 fails 2 "not installed" env PATH="$NOTOOL" $W run "$D" w
 ok "message" grep -q 'browser tool not installed' <<< "$(env PATH="$NOTOOL" $W run "$D" w 2>&1)"
 eq "count works without the tool" 1 "$(env PATH="$NOTOOL" $W count)"
+
+# A daemon that does not answer: the browser's processes are stopped, the wedged daemon's group too, and its socket cleared.
+# The fake ps hands per-process questions to the real one, so the fake daemon below is really started and stopped.
+cat > "$B/ps" <<'F'
+#!/bin/sh
+case "$*" in *-p*) exec /bin/ps "$@" ;; *etime*) cat "$PS" ;; *) cut -d' ' -f2- "$PS" ;; esac
+F
+cat > "$B/node" <<'F'
+#!/bin/bash
+echo "node-stop $B" >> "$LOG"; case "${NODE_MODE:-}" in wedged) exit 3 ;; refused) exit 1 ;; esac
+grep -v "browsers/$B/" "$PS" > "$PS.n"; mv "$PS.n" "$PS"
+F
+cat > "$B/pkill" <<'F'
+#!/bin/bash
+for a; do pat=$a; done; echo "pkill $1" >> "$LOG"
+[ -n "${PKILL_DEAF:-}" ] || { grep -vF -- "$pat" "$PS" > "$PS.n"; mv "$PS.n" "$PS"; }
+F
+printf '#!/bin/sh\nsleep 300 &\nwait\n' > "$BH/daemon.mjs"
+printf '#!/bin/sh\nsleep 300 &\nwait\n' > "$FIX/other.sh"
+printf '#!/bin/sh\nexit 0\n' > "$B/dev-browser"; chmod +x "$B"/*
+gone_pid() { local i=0; while kill -0 "$1" 2>/dev/null; do [ $i -lt 30 ] || return 1; sleep 0.1; i=$((i+1)); done; }
+start_group() { perl -e 'setpgrp(0, 0); exec @ARGV' sh "$1" </dev/null >/dev/null 2>&1 & echo $!; }
+dp=$(start_group "$BH/daemon.mjs"); echo "$dp" > "$BH/daemon.pid"; : > "$BH/daemon.sock"
+echo "00:01 /c --user-data-dir=$BH/browsers/stuck/chromium-profile" > "$PS"
+: > "$LOG"; out=$(NODE_MODE=wedged $W stop-name stuck 2>&1); rc=$?
+eq "wedged: stop still succeeds" 0 "$rc"
+ok "wedged: says how it was stopped" grep -q '^stopped: stuck (its processes' <<< "$out"
+ok "wedged: the daemon is named" grep -q "browser daemon $dp gave no answer: stopped" <<< "$out"
+ok "wedged: the daemon is gone" gone_pid "$dp"
+ok "wedged: its child is gone" sh -c "! pgrep -g $dp >/dev/null"
+fails 1 "wedged: socket cleared" test -e "$BH/daemon.sock"
+fails 1 "wedged: pid file cleared" test -e "$BH/daemon.pid"
+eq "wedged: the browser is gone" 0 "$($W count)"
+# A daemon that answered with an error is not wedged: it stays, only the browser's processes are stopped.
+dp=$(start_group "$BH/daemon.mjs"); echo "$dp" > "$BH/daemon.pid"; : > "$BH/daemon.sock"
+echo "00:01 /c --user-data-dir=$BH/browsers/stuck/chromium-profile" > "$PS"
+out=$(NODE_MODE=refused $W stop-name stuck 2>&1)
+ok "refused: browser stopped by its processes" grep -q '^stopped: stuck (its processes' <<< "$out"
+ok "refused: the daemon is kept" kill -0 "$dp"
+ok "refused: socket kept" test -e "$BH/daemon.sock"
+kill -TERM -- "-$dp" 2>/dev/null; gone_pid "$dp"
+# A pid file that names some other process: that process is never touched, and the stale files are cleared.
+op=$(start_group "$FIX/other.sh"); echo "$op" > "$BH/daemon.pid"; : > "$BH/daemon.sock"
+echo "00:01 /c --user-data-dir=$BH/browsers/stuck/chromium-profile" > "$PS"
+NODE_MODE=wedged $W stop-name stuck >/dev/null 2>&1
+ok "stale pid file: the other process is untouched" kill -0 "$op"
+fails 1 "stale pid file: cleared" test -e "$BH/daemon.pid"
+kill -TERM -- "-$op" 2>/dev/null; gone_pid "$op"
+# Processes that do not stop: the stop fails and says so.
+echo "00:01 /c --user-data-dir=$BH/browsers/stuck/chromium-profile" > "$PS"
+fails 1 "processes that never stop: failure" env NODE_MODE=wedged PKILL_DEAF=1 $W stop-name stuck
