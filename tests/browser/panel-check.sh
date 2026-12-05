@@ -362,7 +362,7 @@ out=$(browse < "$W/drive-pt.js" 2>&1); rc=$?
 json=$(printf '%s\n' "$out" | sed -n 's/^RESULTS //p' | tail -1)
 if [ -z "$json" ]; then echo "FAIL: the Portuguese browser script did not finish (exit $rc)"; printf '%s\n' "$out" | tail -20; exit 1; fi
 eq "pt-BR: every step of the page ran" "" "$(v failedAt)"
-eq "pt-BR: the page says its language" "pt-BR Painel do coordinator" "$(v lang) $(v title)"
+eq "pt-BR: the page says its language" "pt-BR Painel do Agent Coordinator" "$(v lang) $(v title)"
 eq "pt-BR: the main headings" "Precisa de você|Serviços|Todo o resto" "$(v headings)"
 eq "pt-BR: the rail's groups" "Suas decisões|Rodando|Outras abertas|Paradas há mais de 7 dias|Fechadas" "$(v groups)"
 eq "pt-BR: the decision block" "O que falta de você" "$(v decide)"

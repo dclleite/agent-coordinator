@@ -1,7 +1,7 @@
 ---
 name: coordinator-setup
 description: >-
-  Set up the coordinator on a machine, or check that it is set up: after a fresh clone, after a machine wipe,
+  Set up Agent Coordinator on a machine, or check that it is set up: after a fresh clone, after a machine wipe,
   when a provider or model is added, or when public-check.sh or route.sh stops for missing private configuration.
 ---
 

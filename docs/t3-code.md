@@ -1,4 +1,4 @@
-# What T3 Code offers the coordinator
+# What T3 Code offers Agent Coordinator
 
 Reviewed on 2026-11-12, on 2026-11-15 after the trials, and on 2026-12-05 against the tool schemas and `t3` v0.1.8 (trials R1 and A13).
 Sources: the tool schemas the app gives a thread, `orchestrator_capabilities` called from the coordinator thread, the `t3` command's own help, and the documentation at the head of the public repository (commit `55081a1f`).
@@ -38,15 +38,15 @@ The documentation is newer than the installed build, so where the two disagree t
 | Feature | Use | Status |
 |---|---|---|
 | `delegate_task` in async mode | Launches the sub-coordinator and fast workers in the coordinator's own project; the coordinator is woken when the child's turn ends. | Adopted, trial A3 |
-| `t3_thread_launch` plus `t3_thread_wait` | The sub-coordinator launches workers in their repositories and waits on them. | Adopted, trials A4 and A7 |
+| `t3_thread_launch` | The sub-coordinator launches workers in their repositories as top-level threads, then ends its turn; each worker's handoff wakes it with the notify line. | Adopted, trials A4, A7 and R1 |
 | Child questions routed to the parent | A worker that needs an answer notifies its launcher; approvals show in the launcher's conversation. | Adopted; seen at the sub-coordinator level in A7, A8 not run on its own |
 | Agents view and Working section | Delegated agents listed under their launcher; working threads folded and returned when they need attention. | Adopted, free |
 | Thread and in-app notifications | An OS notification or a toast when a thread finishes, fails or needs input. The only signal for a launched thread that wakes nobody. | Recommended, developer's action |
 | Thread state from `t3 thread show --json` | The live column of the board, through `scripts/live.sh`. | Adopted |
-| `html_render` | A snapshot of the board inside the thread, on request; the live page is the panel. | Optional, trial A10 not run |
-| Titles, pin, settle | Titles as `<KEY> · <role> · <repo name>`; coordinator pinned; a worker settles itself after its final handoff, its sub-coordinator as a backstop, cleanup settles the sub-coordinator. | Adopted, trial R1 |
+| `html_render` | A snapshot of the board inside the thread, on request; the live page is the panel. | Optional, trial A10 superseded by the panel |
+| Titles, pin, settle | The main thread pinned as `Coordinator · main thread`; a sub-coordinator `<KEY> · sub-coordinator · <NN> <subject>`, renamed on each brief; workers `<KEY> · <role> · <repo name>`. A worker settles itself after its final handoff, its sub-coordinator as a backstop, cleanup settles the sub-coordinator. | Adopted, trials R1 and R2 |
 | `t3_thread_list` filters | `settled: false` lists what is still in the sidebar; `includeSubagents` adds delegated children; `statuses` and `titleContains` narrow it. | Available; `includeSubagents` untested |
-| `t3_thread_wait` with `untilDelegatedWorkSettled` | Also waits for what the waited thread delegated. | Untested |
+| `t3_thread_wait` | Only for a thread whose handoff notifies nobody; after a normal launch it returns the same result a second time. `untilDelegatedWorkSettled` also waits for what the waited thread delegated. | Fallback; `untilDelegatedWorkSettled` untested |
 | `delegatedFrom` on `t3_thread_launch` | Links a launched worker to the sub-coordinator in the app. No wake (A4). | Adopted in the launch row, display untested |
 | `t3_queue`, `t3_thread_send` modes | List, edit, cancel or promote a queued message; `queue`, `steer`, `restart`, `freshContext`. | Available, not needed by a rule |
 | Recursive stop | Stopping a task stops what its child delegated. | Untested: the cancel half of A7 was not run |
@@ -76,8 +76,8 @@ The documentation is newer than the installed build, so where the two disagree t
 
 | Feature | Use | Status |
 |---|---|---|
-| `t3 thread` command | Launch, read and queue a message from any terminal on the same machine. | Fallback, trial A11 not run |
-| MCP for outside agents | A terminal agent signs in once and gets the thread tools, with model and effort. No delegated children there. | Fallback, trial A11 not run |
+| `t3 thread` command | Launch, read and queue a message from any terminal on the same machine; `handoff-write.sh` sends its notify line with it. | Adopted, trials A11 and R1 |
+| MCP for outside agents | A terminal agent signs in once and gets the thread tools, with model and effort. No delegated children there. | Fallback, untested |
 | Cross-provider children | One coordinator can start a child on any enabled provider. | Adopt |
 
 **Phase 2 and later**

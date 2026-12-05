@@ -1,6 +1,6 @@
 {
-  "page.title": "Coordinator panel",
-  "bar.brand": "Coordinator",
+  "page.title": "Agent Coordinator panel",
+  "bar.brand": "Agent Coordinator",
   "bar.reading": "Reading the board",
   "bar.live": "Live state from the runtime",
   "bar.live.tip": "Ask the agent runtime for each running agent's own state; slower",

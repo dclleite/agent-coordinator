@@ -1,6 +1,6 @@
 {
-  "page.title": "Painel do coordinator",
-  "bar.brand": "Coordinator",
+  "page.title": "Painel do Agent Coordinator",
+  "bar.brand": "Agent Coordinator",
   "bar.reading": "Lendo o quadro",
   "bar.live": "Estado ao vivo do runtime",
   "bar.live.tip": "Pergunta ao runtime dos agentes o estado de cada agente rodando; mais lento",

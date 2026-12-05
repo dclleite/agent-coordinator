@@ -1,6 +1,6 @@
-# Coordinator: design
+# Agent Coordinator: design
 
-What the coordinator is for, the decisions behind it, and the shape that implements them.
+What Agent Coordinator is for, the decisions behind it, and the shape that implements them.
 The rules agents follow are in `AGENTS.md`; the steps are in `playbooks/`; the scripts' usage lines are the reference for their arguments.
 Each machine may keep its own history of the design (dated decisions, trial records) under `.private/docs/` and `.private/trials/`; nothing tracked depends on them.
 
@@ -10,7 +10,7 @@ One developer runs many tasks in parallel across the same few repositories.
 Each task used to be a separate terminal tab with its own agent, and the developer was the only place where the state of all tasks lived.
 That costs attention, loses context between sessions and repositories, and leaves a long manual tail after the code is written (local test, review, demo, merge request, announcement, merge).
 
-The coordinator is a repository opened as one agent thread.
+Agent Coordinator is a repository opened as one agent thread, the coordinator.
 The developer talks only to that thread.
 It records each request and hands it, unchanged, to the agent that will do the thinking; it stops for the developer only where a human decision is required.
 
@@ -31,7 +31,7 @@ It records each request and hands it, unchanged, to the agent that will do the t
 - A new transport or agent manager. The runtime (T3 Code, or a terminal) runs the agents; the coordinator records and routes.
 - Replacing the existing delivery skills (ship, babysit a merge request, record a demo). The agent that owns a step runs them.
 - Parallel full environments (one database, API and portal per task). See the review slot.
-- Copying the records anywhere. They live on one machine for now.
+- Copying the records to a service. They live on one machine; `backup.sh` writes an encrypted archive only to a folder the developer names.
 - Changing a company's own sandbox or policies.
 
 ## Anti-goals
@@ -61,7 +61,7 @@ It records each request and hands it, unchanged, to the agent that will do the t
 | Reviewing others' merge requests | The agent reviews, comments inline on findings of medium severity and above, and approves. Fixing is the author's job. |
 | Parallelism | No fixed cap on tasks while the machine is healthy; at most four workers at once per sub-coordinator. |
 | Publishing | The repository is public. A push is allowed once the public check passes on the outgoing commits. |
-| Records | Stay on the machine under `.private/`; lost with it. Company knowledge that outlives a task goes into that company's repository. |
+| Records | Stay on the machine under `.private/`; lost with it unless `backup.sh` archived them. Company knowledge that outlives a task goes into that company's repository. |
 | Picture | A local page with buttons, served on demand; the text board in every runtime. |
 | Services | A long-running thing that is not a task (a team bot) is registered, read and commanded through one interface; corrections to its code are normal tasks in its repository. |
 
@@ -71,7 +71,7 @@ It records each request and hands it, unchanged, to the agent that will do the t
 coordinator/
   AGENTS.md            the rules that hold on every turn (CLAUDE.md imports it)
   playbooks/           one file per moment: intake, align, build, status, cleanup, setup
-  roles/               brief context: sub-coordinator, fast worker, worker
+  roles/               brief context: sub-coordinator, fast worker, worker, reviewer
   runtimes/            capability-to-tool map: t3, terminal
   config/              tracked defaults and examples: models, health, resources, guard, panel, routing, providers, scopes, services
   scripts/  tests/     the checkable rules and their tests
@@ -161,7 +161,7 @@ The switch must account for a shared database: migrations from one branch persis
 ## Visibility
 
 - **The coordinator's thread stays short.** A receipt of at most three lines per launch; one line per task when agents report; the `## Needs the developer` section as written.
-- **Nobody polls.** A delegated child wakes its launcher, and `handoff-write.sh` wakes the reader of every handoff with a fixed notify line, so a launched worker or a child of an old coordinator thread still returns; where nothing can wake, the inbox surfaces what finished the next time the developer writes.
+- **Nobody polls**, and nothing is scheduled to check on an agent. A delegated child wakes its launcher, and `handoff-write.sh` wakes the reader of every handoff with a fixed notify line, so a launched worker or a child of an old coordinator thread still returns; where nothing can wake, the inbox surfaces what finished the next time the developer writes.
 - **Finished threads leave the sidebar.** A worker settles its own thread after its final handoff, the sub-coordinator settles each worker as a backstop, and cleanup settles the sub-coordinator.
 - **The board** (`status.sh`): needs you; running, per task, its agents as a tree; finished and not yet seen; services; machine; problems (a task done but open, an agent quiet for too long).
 - **The panel** (`panel.sh start|stop|status|url`): the same board as a page on `127.0.0.1`, with buttons from a fixed allow-list (`config/panel-actions.tsv`). It needs Python 3; without it the text board keeps working. It binds the loopback address only, serves the page only for its address with the per-start key, checks that key on every API request, the `Host` and `Origin` of every request, runs no shell and accepts no free text; a `confirm` button asks in the page first. It exits after `PANEL_IDLE_MIN` minutes without a request, and `panel.sh reap` (called by `reap.sh`) stops it after twice that (`config/panel.conf`), and the page asks only while its tab is visible. Every press is logged without its output, and a press on a task writes to its ledger.

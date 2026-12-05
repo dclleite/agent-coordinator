@@ -1,153 +1,152 @@
-# Coordinator
+# Agent Coordinator
 
-One agent thread you talk to, which turns each request into a tracked task and delegates the work to other agents started inside the right project folders.
-It keeps a written record of every task, passes your words on unchanged, and stops for you only at two gates: agreeing a complex task before work starts, and reviewing the result before anything goes public.
-It is a folder of instructions, shell scripts and tests, not a service: any terminal agent that reads `AGENTS.md` can be the coordinator, and nothing keeps running unless you start it.
+You talk to one AI agent thread; it hands each request to other agents and keeps a written record of every task.
+It exists for one developer running many tasks at once across a few repositories, so the state of every task lives in files instead of in the developer's head and a dozen terminal tabs.
+It passes your words on unchanged, and stops for you only at two gates: agreeing a complex task before work starts, and reviewing the result before anything goes public.
+It is a folder of instructions, shell scripts and tests, not a service: any agent that reads `AGENTS.md` can be the coordinator, and nothing keeps running unless you start it.
 
-## How the work is split
+## Quick start
+
+```sh
+git clone https://github.com/dclleite/agent-coordinator.git coordinator
+cd coordinator
+scripts/setup.sh --check   # what is missing; changes nothing
+scripts/setup.sh           # creates .private/, sets the git hooks, finds your agent CLIs
+```
+
+Then open the folder in your agent (a T3 Code thread, or any terminal agent) and say "set up the coordinator".
+The `coordinator-setup` skill finishes what only you can decide, in one message: which folders are company work, which account each agent CLI is signed in with, and the private terms the public check must never let out (`playbooks/setup.md`).
+
+From then on, describe a task or paste a ticket in that same thread.
+It answers in a few lines: which task, who was started, where.
+"What is running?" prints the board.
+
+Requirements: bash 3.2 or later, git, the usual POSIX tools and `shasum` or `sha256sum`.
+Optional: Python 3 (the panel), Docker (container readings), the T3 Code app (`runtimes/t3.md`), a browser automation tool (`scripts/browser.sh` wraps it), and at least one agent CLI.
+A tool installed outside PATH (such as `~/.t3/bin`) is found anyway; setup prints the line for your shell profile and never edits it.
+
+## How the work flows
 
 ```mermaid
 flowchart TD
-  you([You]) -->|a request, a ticket, an answer| C[Coordinator<br/>records, routes, launches, reports]
-  C -->|one per task| S[Sub-coordinator<br/>judges the effort, gathers context, plans]
+  you([You]) -->|a request, a ticket, an answer| C[Coordinator · main thread<br/>records, routes, launches, reports]
+  C -->|one per task, a child thread| S[Sub-coordinator<br/>judges the effort, plans, launches]
   C -->|one action, no decision| F[Fast worker]
-  S --> W1[Worker in repository A]
-  S --> W2[Worker in repository B]
+  S -->|its own thread, in repository A| W1[Worker]
+  S -->|its own thread, in repository B| W2[Worker]
   S --> R[Reviewer]
-  W1 & W2 & R -->|handoff| S
-  S -->|handoff, with what needs you| C
-  F -->|handoff| C
+  W1 & W2 & R -.->|handoff file + wake| S
+  S -.->|handoff, with what needs you| C
+  F -.->|handoff| C
+  C -->|one line per task| you
 ```
 
-- **Coordinator**: the thread you talk to. It finds the task your message belongs to, appends the message exactly as written, launches or messages one agent, answers with a receipt of a few lines and is free again. It never writes product code, and a hook (`scripts/guard.sh`) warns it when it tries to do work itself.
-- **Sub-coordinator**: one thread per task, reused for every later round of that task. It reads the ticket, judges the effort, prepares the questions for gate one, launches workers and waits for them. You can also type into its thread directly.
-- **Worker**: an agent started inside one repository for one part of the work. A fast worker is a worker the coordinator starts directly for a single, fully specified action (a push, finding a link).
+- **Coordinator**: the only thread you talk to. It finds the task your message belongs to, appends the message exactly as written, starts or messages one agent, answers with a receipt of at most three lines and is free again. It never writes product code; a hook (`scripts/guard.sh`) tells it when it tries.
+- **Sub-coordinator**: one per task, reused for every later message of that task. In T3 Code it is a child thread under the coordinator. It reads the ticket, judges the effort, writes the questions for gate one, launches workers and collects their results.
+- **Worker**: an agent in its own thread and its own worktree inside one repository, doing one part of the work. A **reviewer** is a worker that only reviews. A **fast worker** is one the coordinator starts directly for a single, fully specified action (a push, finding a link).
 - At most three levels: coordinator, sub-coordinator, worker.
 
-The design is in `docs/design.md`; the rules every agent follows are in `AGENTS.md`, and the steps for each moment are in `playbooks/`.
+Every result comes back as a **handoff**, a file in the task's record.
+Writing it wakes whoever reads it, so nobody polls and nothing is scheduled to check on an agent.
+A worker closes (settles) its own thread after its final handoff, so finished work leaves the sidebar.
 
-## Install from a clone
+### The two gates
 
-```sh
-git clone <this repository> coordinator
-cd coordinator
-scripts/setup.sh --check   # what is missing; changes nothing
-scripts/setup.sh           # safe to run again at any time
-```
+1. **Before work starts**, for a complex task: the sub-coordinator's proposal lists the open decisions with a recommendation each, and nothing that builds is launched until you answer.
+2. **Before anything goes public**: you see the result (a realistic demo, or the running flow). Until then there is no announcement and no reviewer on a merge request.
 
-Requirements: bash 3.2 or later, git, the usual POSIX tools and `shasum` or `sha256sum`.
-Optional: Python 3 (only for the panel), Docker (container readings), the T3 Code app (`runtimes/t3.md`), a browser automation tool (`scripts/browser.sh` wraps it), and at least one agent CLI.
+Everything between the gates runs without asking you.
+Saying "do not merge", in any wording, puts a hold on the task that every merge step checks.
 
-`setup.sh` creates the private folder `.private/` from the tracked examples in `config/`, points git at the tracked `hooks/`, seeds the private term list with what the machine can tell (your user name, home path, host name, git identity, routed folders and their remotes), detects the installed providers, and ends with `decide:` lines.
-Those are the decisions only you can make: which folders are company, which account each provider is signed in with, and the private terms it cannot discover (asked until the list holds one term setup did not discover itself).
-A tool installed in a known place outside PATH (such as `~/.t3/bin`) is found and used, and setup prints the line to add to your shell profile; it never edits the profile.
-If the agent running setup is sandboxed and cannot write the git config, setup prints the command for you to run.
+### Talking to it
 
-Then open the folder in your agent and say "set up the coordinator": the `coordinator-setup` skill (in `.agents/skills/` and `.claude/skills/`) runs the script and asks you those decisions in one message, following `playbooks/setup.md`.
-
-## The first task
-
-Open the folder in an agent and describe a task, or paste a ticket.
-The coordinator creates the record under `.private/tasks/<scope>/<task>/`, starts a sub-coordinator, and tells you who was started where.
-"What is running?" runs `scripts/status.sh`, which prints the board: what needs you, what runs (as a tree per task), what finished, the services, the machine (one line when every reading is ok).
-The same board is written to `.private/board.md` and `.private/board.json` for any page or tool that wants to show it.
+Write only in the main thread, titled `Coordinator · main thread` and pinned in T3 Code.
+If you type into a sub-coordinator's or a worker's thread anyway, its reply opens with a line saying so and a link back to the main thread; a message about another task is passed to that task.
+Answers to a gate go to the main thread too; the panel's "Open the conversation" button takes you there.
 
 ## The panel
 
-`scripts/panel.sh start` serves the board as a page on this machine and prints its address with a key (the page opens only from that address; `panel.sh url` prints it again); `panel.sh status` says whether it runs and `panel.sh stop` ends it.
-The page reads top to bottom: what needs you (tasks waiting on you, handoffs not yet read, merge holds, an unhealthy machine, a service that is down or whose status names a stalled or failing loop), or one calm line when nothing does; then each open task with its stage and its tree of agents, where every state has its own shape and word and finished agents fold into a count; then one folded row each for services, the machine, cleanup, record problems, closed tasks and the panel itself.
-It refreshes while its tab is visible, and says plainly when the board is old or the server has stopped.
-Its buttons run a fixed list of actions (`config/panel-actions.tsv`) and sit next to what they act on (a task's own actions in its "Details, ledger and actions" fold): an `auto` action runs at once and shows its result in place; a `confirm` action (its label ends in "…" and carries an "asks first" mark) first asks in the page, naming the command, and the server refuses it without that answer; a `never` action is not offered.
-A task card offers only what acts on that task: "Stop what this task left running" when the task recorded something still alive that has a stop command and no service protects (the button counts it per kind, its question lists every item, and a "Yes" stops them all, those that ask first included); blocking its merges when it has a branch or a merge request and sits between build and ship, and lifting a block whenever one is on. Every card ends by saying that changes go through the coordinator.
-Threads a service binding names in `threads=` are shown as that service's loops, on a line of their own that leads to the service, and are never counted as the task's agents.
-The server runs one press of an action on a target at a time and refuses a second while the first runs; every press, run or refused, is a line in `.private/panel/log`.
-"Mark them as read" marks only the handoffs the page listed; one that arrived after the page last refreshed stays unread.
-The panel in use is not a leftover for the cleanup; it becomes one only once idle past twice its idle time.
-It listens on `127.0.0.1` only, with a fresh key per start that the page and every API request must carry, and refuses requests from any other site.
-It exits by itself after `PANEL_IDLE_MIN` minutes without a request (`config/panel.conf`); if it did not, `reap.sh` stops it after twice that time. It is never started at login.
-It needs Python 3; without it, `scripts/status.sh` still prints the board.
+`scripts/panel.sh start` serves the board as a page on this machine and prints its address with a key; `panel.sh url` prints it again, `panel.sh stop` ends it.
 
-The page speaks the language of a table in `panel/locales/`: `en.json` is the default and fills any key another table lacks, and `pt-BR.json` ships with it; a new language is one more file with the same keys.
-`PANEL_LANG` in `config/panel.conf` chooses it: `en` is the default; a language name forces that table; `auto` takes the first of the browser's languages a table exists for, its base language matching too (`pt` and `pt-PT` get `pt-BR`), else English.
-Your own choice goes in `.private/config/panel.conf`, which overrides the tracked file key by key, for example `PANEL_LANG=pt-BR` or `PANEL_LANG=auto`; restart the panel after changing it. An unknown name is refused at start, naming the tables that exist.
-Only what the page writes is translated: titles, states, stages, buttons, questions, times and numbers.
-In a service's status lines, durations follow the language, and a loop's line of the shape `last tick <n>s ago, every <n>s`, with the `stalled`, `failing` or `error` that may end it, is put in the table's words; the rest of those lines stays as the service wrote it.
-Task titles, ledger and handoff lines, a script's output, and names of roles, models, branches and folders stay as written.
+- On the left, open tasks grouped by what they ask of you: your decisions (oldest first), running, other, still for 7 days or more, closed.
+- On the right, the chosen task: what you need to decide, a stage stepper, its tree of agents (each with a link to its thread), the last ledger steps and the task's own actions.
+- In the top bar, the machine's readings; registered services show as cards with their loops.
 
-## What is tracked, and what never is
+Buttons run only a fixed list of actions (`config/panel-actions.tsv`); one marked "asks first" names its command and waits for your yes.
+The page speaks English; `PANEL_LANG=pt-BR` (or `auto`) in `.private/config/panel.conf` switches it, and a new language is one more file in `panel/locales/`.
+It listens on `127.0.0.1` only, with a fresh key per start, refuses requests from any other site, logs every press in `.private/panel/log`, and exits on its own after `PANEL_IDLE_MIN` idle minutes (`config/panel.conf`).
+Without Python 3, `scripts/status.sh` prints the same board as text.
 
-| Tracked (public) | Never tracked (`.private/`, ignored by git) |
-|---|---|
-| Instructions, playbooks, role files, runtimes | Task records, briefs, handoffs, the inbox |
-| Scripts and tests | The board |
-| Generic examples: `config/*.example.*` | Your routing, provider, scope and model tables |
-| Model tiers in `config/models.tsv` | Service bindings and their logs |
-| Fake test fixtures in `config/public-allow.txt` | The private term list and your allow list |
+## Where things live
 
-Tracked files use placeholders for anything real: `<company-repo>`, `ABC-123`, `acme`, `example.invalid`.
-`scripts/public-check.sh` enforces this: it refuses any file that holds a private term, a home path, your user or host name, an email address, a chat-system id, a ticket key other than the placeholder, an internal-looking host or address, a secret, or binary content.
-It works with an empty term list; `--generic` skips the private list and the local identity (CI runs it that way), and `--commits <range>` also checks commit messages, authors, committers and every file version those commits carry.
-The `pre-commit` hook runs it on what is staged (`--staged`) and the `pre-push` hook on the outgoing commits, merge commits included. File names and symlink targets are checked as text.
-A deliberate exception goes into `.private/public-allow.txt` as the exact string; a binary file passes when its path is listed there.
+| Path | What | Tracked |
+|---|---|---|
+| `AGENTS.md` | The rules every agent follows on every turn (`CLAUDE.md` imports it) | yes |
+| `playbooks/` | The steps for each moment: intake, align, build, status, cleanup, setup | yes |
+| `roles/` | The context each kind of agent is briefed with | yes |
+| `runtimes/` | Which tool does each job in T3 Code and in a plain terminal | yes |
+| `scripts/`, `tests/` | Every rule a script can check, and its tests | yes |
+| `config/` | Defaults and `*.example.*` tables | yes |
+| `docs/` | The design, what T3 Code offers, the trial records | yes |
+| `.private/tasks/<scope>/<task>/` | One task: the request, state, agents, ledger, briefs, handoffs | never |
+| `.private/config/` | Your routing, providers, scopes, models and other local tables | never |
+| `.private/` (rest) | The board, the inbox, service bindings, the private term list | never |
 
-## A wiped machine
+The repository is public, so tracked files use placeholders (`<company-repo>`, `ABC-123`, `acme`, `example.invalid`).
+`scripts/public-check.sh` runs in the `pre-commit` and `pre-push` hooks and refuses a private term, a home path, your user or host name, an email address, a chat-system id, a real ticket key, an internal-looking host, a secret or binary content, in file contents, file names and commit messages.
+A deliberate exception is the exact string in `.private/public-allow.txt`.
 
-What survives is what is on the remote: the tool itself, its instructions, scripts and tests.
-**Everything under `.private/` is lost**: task records, handoffs, the board, your local tables, service bindings and the private term list.
-Nothing copies it anywhere for now: a wipe loses the task history, the handoffs and every local table, and only tickets and merge requests remain as the record of earlier work.
-To restore, clone, run `scripts/setup.sh` and answer its decisions again.
+### Backups
+
+Everything under `.private/` is lost with the machine unless it was backed up.
+`scripts/backup.sh` writes a dated, encrypted archive of it to a folder you name in `.private/config/backup.conf` (a mounted disk, or a folder a sync client uploads); it sends nothing anywhere else, and running it on a schedule is your choice.
+Without a backup, a wiped machine restores from a clone and `scripts/setup.sh`, and tickets and merge requests remain the only record of earlier work.
 
 ## Without T3 Code
 
-The records, scripts and rules are the same in every runtime; only the tools for launching, waiting, reading and steering an agent change.
-`runtimes/t3.md` covers the T3 Code app, and `runtimes/terminal.md` covers any other terminal: the T3 Code command from outside, or each agent's own headless mode.
-`scripts/live.sh` answers `unknown` when no runtime can be asked, and the board still works.
+The records, scripts and rules are the same in every runtime; only launching, waking, reading and steering an agent change.
+`runtimes/t3.md` covers the T3 Code app; `runtimes/terminal.md` covers any other terminal: the `t3` command from outside, or each agent's own headless mode.
+Start a terminal coordinator with `COORD_ROLE=coordinator` so the guard checks that session.
 
-## Adding a provider or a local model
+## Providers and models
 
-1. Add a row to `.private/config/providers.tsv`: name, account kind (`company`, `personal` or `local`), the runtime's id for it, the effort option name, the binary and a headless launch template. `scripts/providers.sh detect --write` proposes rows for what is installed; it never decides the account.
-   `scripts/setup.sh` seeds every row with account `unknown` and asks for each one.
-2. Add its tiers (`default`, `escalated`, `planning`) to `.private/config/models.tsv`, which overrides the tracked `config/models.tsv`.
-   Agents launch on `default` and may take `escalated` on their own judgment; `planning`, and any other tier you add, is used only on your explicit word.
-3. Route folders to it in `.private/config/routing.tsv` if it should be preferred somewhere.
+Each agent CLI is a provider: a row in `.private/config/providers.tsv` with its account kind (`company`, `personal` or `local`), its runtime id, its effort option and a headless launch template.
+`scripts/providers.sh detect --write` proposes rows for what is installed; it never decides the account.
+A folder's scope (`.private/config/scopes.tsv`) lists the account kinds it accepts, and `scripts/route.sh` refuses any other: a provider nobody classified counts as `personal`, so it never enters a company folder by omission.
 
-A provider is allowed in a folder only when the folder's scope accepts its account kind (`.private/config/scopes.tsv`); `scripts/route.sh check` decides, and an unknown provider counts as `personal`, so it never enters a company folder by omission.
-A local model is a provider of kind `local`, run through an agent program that can talk to a local server.
-A loaded model holds memory for as long as it stays loaded, so give it an unload command and treat it as a resource.
+Models come in tiers (`config/models.tsv`, overridden by `.private/config/models.tsv`): agents start on `default`, may take `escalated` with a reason in the ledger, and use `planning`, or any other tier, only on your explicit word.
+Recording an agent refuses a model that matches none of those, and `status.sh --live` flags a running thread whose model differs from its record.
+A local model is a provider of kind `local`; a loaded model holds memory, so treat it as a resource with an unload command.
 
 ## Machine health and cleanup
 
 `scripts/health.sh` runs before every launch and refuses new work while disk, memory, containers or any resource in `config/resources.tsv` is past its limit.
-A container engine that does not answer reads `containers=unknown` within `CONTAINER_TIMEOUT_SEC` and is shown without stopping launches.
-Whoever starts something (a worktree, a browser, a server, a container) records it with `scripts/resource-add.sh`, and `scripts/sweep.sh` stops what a task recorded when the task ends.
-`scripts/sweep.sh --orphans` lists what runs or sits on disk that no open task claims, without stopping it.
-`scripts/reap.sh` is the periodic job for browsers nobody owns and old temporary files; `--dry-run` shows what it would do (a line per thing it would stop or delete, then the summary line `stopped=… failed=… tmp_old=…`), and `scripts/reap.sh install` adds it to the system scheduler only when you run it (on Linux it prints the cron line).
-Kept for good: task records and handoffs, the only durable context.
+A container engine that does not answer reads `containers=unknown` within `CONTAINER_TIMEOUT_SEC` and stops no launch.
+Whoever starts something (a worktree, a browser, a server, a container) records it with `scripts/resource-add.sh`, and `scripts/sweep.sh` stops what a task recorded when the task ends; `sweep.sh --orphans` lists what no open task claims, without stopping it.
+`scripts/reap.sh` is the one periodic job, for browsers nobody owns and old temporary files: `--dry-run` shows what it would do, and `reap.sh install` adds it to the system scheduler only when you run it.
+One local environment serves demos and reviews; `scripts/slot.sh` lets one task hold it at a time.
+`scripts/verify.sh` compares the task records with the ticket tracker and the merge-request host and prints each disagreement, changing nothing.
 
-## Registering a service
+## Services
 
 A service is something long-running that is not a task, such as a team bot.
-Describe it in `.private/services/<name>.conf` (see `config/services.example.conf`): its scope, a status command, its verbs with a class (`auto`, or `confirm` for anything that needs your word) and, if you like, a `verb.<v>.label=` line saying in plain words what each does (a `verb.<v>.label.<lang>=` line, such as `verb.restart.label.pt-BR=`, says it in the panel's language, falling back to `verb.<v>.label`, then to the verb's name), the threads and folders that belong to it, and its own panel's address.
-On the panel, more than two verbs whose names start with `restart` sit behind one "Restart…" choice.
+Describe it in `.private/services/<name>.conf` (see `config/services.example.conf`): its scope, a status command, its verbs with a class (`auto`, or `confirm` for anything that needs your word) and optional labels per language, the threads and folders that belong to it, and its own panel's address.
 `scripts/service.sh status --all` shows every service on the board, `scripts/service.sh run <name> <verb>` runs a verb, and cleanup never touches what a service protects.
-Nothing that names the service is tracked; put its names in the private term list.
 
 ## The guard
 
-`scripts/guard.sh` is a hook (wired for Claude Code in `.claude/settings.json`) that checks every tool call of the coordinator's own session and of no other.
-`GUARD_MODE=warn` (shipped, in `config/guard.conf`) lets the call through and tells the agent which rule it stepped over; `block` refuses it; `off` disables it; the environment variable of the same name overrides the file.
-Lifting a hold (`hold.sh off`) or a confirmed service verb (`service.sh run … --confirmed`) is never refused, but in every mode, including `off`, it gets one reminder line: only with the developer's explicit word for this action, in this conversation.
-Every warning, refusal and reminder is appended to `.private/guard.log` without the tool's input.
-The coordinator's session is the thread recorded by `scripts/guard.sh claim`, or a terminal started with `COORD_ROLE=coordinator`.
+`scripts/guard.sh` is a hook (wired for Claude Code in `.claude/settings.json`) that checks every tool call of the coordinator's own session and of no other: the thread recorded by `guard.sh claim`, or a terminal started with `COORD_ROLE=coordinator`.
+It allows the coordinator's own scripts, read-only shell commands on its folder and the runtime's launch, send and read tools, and flags anything else.
+`GUARD_MODE` in `config/guard.conf` is `warn` (shipped: the call goes through with a note naming the rule), `block` or `off`.
+Lifting a hold or running a confirmed service verb always gets one reminder line: only with your explicit word, in this conversation.
+Every note is appended to `.private/guard.log` without the tool's input; `guard.sh replay` re-judges saved inputs to tune the list.
 
 ## Limits
 
 - The public check is pattern matching plus your term list: it catches the usual shapes of a leak, not every one. Read a diff before you publish it.
-- The account boundary depends on the account kinds you declare; the scripts enforce them, they cannot verify whose account a provider is signed in with.
+- The account boundary depends on the account kinds you declare; the scripts cannot verify whose account a provider is signed in with, and an agent started outside the scripts is bound only by the written rule.
 - `runtimes/terminal.md` has not been exercised end to end in every agent; flags not copied from a tool's own help are marked.
-- Stopping one browser relies on the browser tool's internal protocol, which may change.
-- Nothing under `.private/` is backed up.
-- The guard exists only where the agent runtime calls hooks; elsewhere the coordinator's limits are a written rule.
+- The guard exists only where the agent runtime calls hooks.
 - The scripts run on macOS and Linux; Windows is not supported.
 
 ## License
