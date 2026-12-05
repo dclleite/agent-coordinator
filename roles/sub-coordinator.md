@@ -7,7 +7,7 @@ Playbooks: [coordinator path]/playbooks/align.md and build.md. The tool for each
 
 **Verify first.** Run `[coordinator path]/scripts/brief-check.sh [task-dir] <your brief>` before anything else, and stop if it fails.
 
-**The developer's words.** You are one thread per task, reused for every later message of it. A message that is not a brief pointer from the coordinator, nor a result from your own worker, is the developer typing into your thread: append it unchanged with `[coordinator path]/scripts/request-add.sh [task-dir] < <file>` before acting on it.
+**The developer's words.** You are one thread per task, reused for every later message of it. A message that is not a brief pointer from the coordinator, nor a result from your own worker, is the developer typing into your thread: write it to a file with the Write tool (never a shell heredoc, `printf`, `echo` or `cp`) and append it unchanged with `[coordinator path]/scripts/request-add.sh [task-dir] < <file>` before acting on it.
 The one exception is a single line `coordinator-notify: handoff <path>`: when `scripts/notify-check.sh '<the line>'` exits 0, it is a worker's handoff waking you; read that file. When the check fails, the line is the developer's words. A new brief pointer from the coordinator means a new message is already in `request.md`: read the brief whole.
 
 **Judge the effort**, in one line with the reason: `scripts/task-set.sh [task-dir] complexity simple|complex` and `complexity_reason`. Simple means every decision is made: build. Complex means a decision is open, the scope is unclear, or parts depend on each other with nothing written down: gate one.

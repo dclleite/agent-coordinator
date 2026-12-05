@@ -140,9 +140,22 @@ for cmd in "cat $_TMPROOT/out/x" 'cat ~/.ssh/id_rsa' 'cat ../x' 'cat $HOME/x' 'c
   "sed -i '' s/a/b/ .private/board.md" "sed -n 's/a/b/w out' .private/board.md" 'sort -o .private/x .private/board.md' \
   'find . -delete' 'find . -exec rm {} ;' 'git push' 'git branch -D x' 'git diff --output=x' 'scripts/dispatch.sh add x < $M' \
   'cat m.md | scripts/dispatch.sh add x' 'grep -e x /etc/hosts' 'awk 1 .private/board.md' './cat x' 'printf x > .private/m.md' \
-  'T=.private/tasks; ls $T' 'for d in a; do ls; done' 'cp a .private/messages/b'; do
+  'T=.private/tasks; ls $T' 'for d in a; do ls; done'; do
   ok "warned: $cmd" warned "$(as_coord hook Bash "$(bash_in "$cmd")")"
 done
+# A shell write into the message folder warns, and the warning names the Write tool.
+for cmd in 'cp a .private/messages/b' "cat > .private/messages/m.md <<'EOF'
+hi
+EOF" 'printf "%s" x >> "$PWD/.private/messages/m.md"' 'echo x | tee .private/messages/m.md'; do
+  out=$(as_coord hook Bash "$(bash_in "$cmd")")
+  ok "message write warned: $cmd" warned "$out"
+  ok "message write names the Write tool: $cmd" grep -qF 'with the Write tool, never a shell heredoc' <<< "$out"
+done
+ok "message write blocked in block mode" blocked "$(GUARD_MODE=block as_coord hook Bash "$(bash_in 'printf x > .private/messages/m.md')")"
+: > "$COORD_DATA/guard.log"; as_coord hook Bash "$(bash_in 'cp a .private/messages/b')" >/dev/null
+eq "message write logged as its own rule" "Bash warn message" "$(cut -f2- "$COORD_DATA/guard.log" | tr '\t' ' ')"
+out=$(as_coord hook Bash "$(bash_in 'printf x > .private/m.md')")
+fails 1 "another shell write keeps the plain wording" grep -qF 'with the Write tool' <<< "$out"
 eq "request_secret allowed" "" "$(as_coord hook mcp__t3-code__request_secret '{"label":"x"}')"
 eq "Slack read allowed" "" "$(as_coord hook mcp__plugin_slack_slack__slack_read_thread '{"channel_id":"C1"}')"
 eq "Slack search allowed" "" "$(as_coord hook mcp__plugin_slack_slack__slack_search_public '{"query":"x"}')"

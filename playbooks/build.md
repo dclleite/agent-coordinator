@@ -28,7 +28,7 @@ Dependent parts follow `contract.md`: the side that defines the interface starts
 ## Wait and steer
 
 - Wait on your workers with the runtime's wait capability; never poll, never schedule a check. A wake is not a completion: the worker's handoff file is.
-- A new message for one worker: append it with `scripts/request-add.sh <task-dir> --to <role-name> < message-file` (the developer's words only), build and check a fresh brief, and send its path to that worker's thread.
+- A new message for one worker: append it with `scripts/request-add.sh <task-dir> --to <role-name> < message-file` (the developer's words only, the file written with the Write tool), build and check a fresh brief, and send its path to that worker's thread.
 - Do not answer a worker's question from your own guess when the answer changes what gets built: it goes into your handoff under `## Needs the developer`.
 - State changes: `scripts/agent-set.sh <task-dir> <thread-id> state waiting|done|failed|stopped`.
 - Workers launch on `default`. Take `escalated` on your own judgment when the part needs it, for instance a change whose design spans modules, a security-sensitive change, or a part that already failed once on `default`; write `scripts/ledger.sh <task-dir> escalation "escalated: <reason>"` first.

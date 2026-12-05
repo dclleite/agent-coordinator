@@ -325,7 +325,10 @@ case "$tool" in
         esac
       done < "$tmp/parts"
       [ -n "$rule" ] || judge || rule=shell
-    fi ;;
+    fi
+    # A shell write re-quotes the developer's words; the message file is written with the Write tool.
+    [ "$rule" != shell ] || ! grep -Eq "(>>?[[:space:]]*|(^|[[:space:];&|(])(cp|mv|tee|install|ditto|rsync|dd)[[:space:]][^|;&]*)[^[:space:]|;&]*messages/" \
+      "$tmp/f.tool_input.command" || rule=message ;;
   Read|Grep|Glob|LS)
     p=$(get tool_input.file_path); [ -n "$p" ] || p=$(get tool_input.path); [ -n "$p" ] || p=$cwd
     inside "$p" "$ROOT" "$DATA" || rule=read ;;
@@ -365,11 +368,13 @@ fi
 
 case "$rule" in
   shell) why="the coordinator runs only scripts/dispatch.sh, report.sh, notify-check.sh, status.sh, hold.sh, service.sh, panel.sh and guard.sh, never fed by a pipe, and read-only commands on its own folder" ;;
+  message) why="the developer's message is written to .private/messages/ with the Write tool, never a shell heredoc, printf, echo or cp, which can alter it" ;;
   read) why="the coordinator reads and searches only inside its own folder" ;;
   write) why="the coordinator writes only message and context files inside its data folder" ;;
   *) why="$tool is not one of the coordinator's tools" ;;
 esac
 line="Coordinator guard ($mode): $why. Delegate the work instead: scripts/dispatch.sh new for a new task, scripts/dispatch.sh add for an open one."
+[ "$rule" != message ] || line="Coordinator guard ($mode): $why. Then pass that file to scripts/dispatch.sh with <."
 [ "$remind" -eq 0 ] || line="$reminder $line"
 if [ "$mode" = block ]; then
   log "$tool" block "$rule"
