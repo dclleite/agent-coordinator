@@ -24,7 +24,7 @@ mkdir -p "$COORD_DATA/config"; echo PANEL_LANG=en > "$COORD_DATA/config/panel.co
 A=$($S/task-new.sh company ACME-1 alpha "Alpha task")
 $S/task-set.sh "$A" needs_developer yes; $S/task-set.sh "$A" waiting_on "developer: pick a fix"
 $S/hold.sh on "$A" >/dev/null
-$S/agent-add.sh "$A" sub-coordinator claude m medium "$FIX" - - thr_sub >/dev/null
+$S/agent-add.sh "$A" sub-coordinator claude claude-opus-5-5 medium "$FIX" - - thr_sub >/dev/null
 printf 'First handoff.\n' | $S/handoff-write.sh "$A" worker coordinator >/dev/null
 printf 'Second handoff.\n' | $S/handoff-write.sh "$A" worker coordinator >/dev/null
 mkdir -p "$COORD_DATA/services"
@@ -45,12 +45,17 @@ FK=$COORD_DATA/fake; mkdir -p "$FK"
 fake_row() { printf '%s\techo 0\t-\tcat "$DATA/fake/%s"\tgrep -vxF {id} "$DATA/fake/%s" > "$DATA/fake/%s.t"; mv "$DATA/fake/%s.t" "$DATA/fake/%s"\t%s\n' "$1" "$1" "$1" "$1" "$1" "$1" "$2"; }
 { fake_row browsers auto; fake_row containers confirm; } > "$COORD_DATA/config/resources.tsv"
 B=$($S/task-new.sh company ACME-6 stopper "Stopper task"); $S/task-set.sh "$B" stage build
-$S/agent-add.sh "$B" worker claude m medium "$FIX" - feature-x thr_w >/dev/null
+$S/agent-add.sh "$B" worker claude claude-opus-5-5 medium "$FIX" - feature-x thr_w >/dev/null
 leave_running() { printf '%s\n%s\n' "$1" "$2" > "$FK/browsers"; printf '%s\n' "$3" > "$FK/containers"
   for i in "browsers $1" "browsers $2" "containers $3"; do $S/resource-add.sh "$B" $i >/dev/null; done; }
 leave_running br-one br-two box-one
 Q=$($S/task-new.sh company ACME-7 quiet "Quiet task")
-for th in thr_loop_a thr_loop_b thr_loop_c; do $S/agent-add.sh "$Q" worker claude m medium "$FIX" - - "$th" >/dev/null; done
+for th in thr_loop_a thr_loop_b thr_loop_c; do $S/agent-add.sh "$Q" worker claude claude-opus-5-5 medium "$FIX" - - "$th" >/dev/null; done
+# Handoff: waiting on "developer" only; its latest handoff to the coordinator says what. Still: nothing written for 20 days.
+H=$($S/task-new.sh company ACME-8 handoff "Handoff task"); $S/task-set.sh "$H" needs_developer yes; $S/task-set.sh "$H" waiting_on developer
+printf '## Needs the developer\n\n1. **Choose the color** of the banner.\n\n## What was done\n\nNothing.\n' | $S/handoff-write.sh "$H" sub-coordinator coordinator >/dev/null
+I=$($S/task-new.sh company ACME-9 still "Still task")
+find "$I" -type f -exec touch -t "$(date -v-20d +%Y%m%d%H%M 2>/dev/null || date -d '20 days ago' +%Y%m%d%H%M)" {} +
 
 browser_name=""
 if [ -n "${PANEL_BROWSER:-}" ]; then
@@ -71,19 +76,36 @@ sed "s|__URL__|$url|" > "$W/drive.js" <<'JS'
 const page = await browser.getPage("panel-check");
 await page.setViewportSize({ width: 1280, height: 900 });
 await page.goto("__URL__");
-await page.waitForSelector("#tasks article", { timeout: 20000 });
+await page.waitForSelector("#detail article", { timeout: 20000 });
 const r = {};
 const fk = () => page.evaluate(() => { const a = document.activeElement; return a ? (a.dataset.fk || a.tagName) : ""; });
 const has = (sel) => page.evaluate((s) => !!document.querySelector(s), sel);
 const click = (sel) => page.click(sel, { timeout: 10000 });
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const G = "svc:toy:confirm", ASK = '[data-fk^="ask:"]';
+const pick = async (rel) => { await click('[data-fk="row:' + rel + '"]'); await page.waitForSelector('#detail [data-fold="task-detail:' + rel + '"]', { timeout: 10000 }); };
 // Each step stops the script at its first failure and names itself, so a broken behavior reads as that step.
 let failed = "";
 async function step(name, fn) { if (failed) return; try { await fn(); } catch (e) { failed = name + ": " + String(e && e.message || e).split("\n")[0]; } }
+// The rail: each task once, in the group of what it asks; a decision says what to decide.
+await step('the rail', async () => {
+  r.groups = await page.evaluate(() => [...document.querySelectorAll("#rail h2")].map((h) => h.firstChild.textContent + " " + h.querySelector(".n").textContent).join("|"));
+  r.rows = await page.evaluate(() => document.querySelectorAll("#rail .row").length);
+  const what = (rel) => page.evaluate((k) => { const b = document.querySelector('[data-fk="row:' + k + '"] .what'); return b ? b.textContent : ""; }, rel);
+  r.alphaWhat = await what("company/ACME-1-alpha");
+  r.handoffWhat = await what("company/ACME-8-handoff");
+  r.stillRow = await page.evaluate(() => { const b = document.querySelector('[data-fk="row:company/ACME-9-still"]'); return b ? b.className + " " + b.querySelector(".age").className + " " + !!b.closest("details") : ""; });
+  await pick("company/ACME-8-handoff");
+  r.handoffDecide = await page.evaluate(() => document.querySelector("#detail .decide .what").textContent);
+  r.copyButton = await has('#detail [data-fk="copy:company/ACME-8-handoff"]');
+  await click('[data-fk="fold:rail-stale"]');
+  await pick("company/ACME-9-still");
+  r.stillPill = await page.evaluate(() => { const p = document.querySelector("#detail .pill.idle"); return p ? p.className + ":" + p.textContent : ""; });
+});
 await step('stalled service and the Restart choice', async () => {
   r.stalledInNeedsYou = await page.evaluate(() => [...document.querySelectorAll("#attn .attn-item .what")].some((e) => /toy: loop: last tick 11 h ago, expected every 30 min: stalled/.test(e.textContent)));
-  await click('[data-fk="fold:services"]');
+  r.loopPill = await page.evaluate(() => { const p = document.querySelector("#svc-toy .lpill"); return p ? p.className + ":" + p.textContent : ""; });
+  await click('[data-fk="fold:svc-more:toy"]');
   await click('[data-fk="choose:' + G + '"]');
   r.chooserFocus = await fk();
   await page.keyboard.press("Escape");
@@ -142,7 +164,7 @@ await step('results in Needs you', async () => {
 // A task's own actions: the stop button names what it stops, the question lists it, Yes shows sweep.sh's lines.
 const SB = "task:company/ACME-6-stopper", QK = "company/ACME-7-quiet";
 await step('the stop button and the block line', async () => {
-  await click('[data-fk="fold:task-detail:company/ACME-6-stopper"]');
+  await pick("company/ACME-6-stopper");
   r.stopButton = await page.evaluate((g) => { const b = document.querySelector('button[data-fk^="' + g + '|sweep-task"]'); return b ? b.textContent : ""; }, SB);
   r.blockHint = await page.evaluate((g) => { const b = document.querySelector('button[data-fk^="' + g + '|hold-on"]'); const h = b && b.closest(".grp").querySelector(".hint"); return h ? h.textContent : ""; }, SB);
   r.blockOrder = await page.evaluate((g) => {
@@ -160,8 +182,9 @@ await step('the stop button and the block line', async () => {
   r.stopGone = !(await has('button[data-fk^="' + SB + '|sweep-task"]'));
 });
 await step('a quiet card and the service loops', async () => {
+  await pick(QK);
   const card = await page.evaluate((k) => {
-    const c = [...document.querySelectorAll("#tasks article")].find((a) => a.querySelector('[data-fk="fold:task-detail:' + k + '"]'));
+    const c = [...document.querySelectorAll("#detail article")].find((a) => a.querySelector('[data-fk="fold:task-detail:' + k + '"]'));
     return c ? { buttons: c.querySelectorAll(".acts .btn").length, heading: !!c.querySelector(".acts .lbl"), last: c.lastElementChild.textContent,
       loops: (c.querySelector(".loops") || {}).textContent || "", tree: c.querySelectorAll(".ag-row").length } : null;
   }, QK);
@@ -169,8 +192,8 @@ await step('a quiet card and the service loops', async () => {
   r.summary = await page.evaluate(() => document.getElementById("tasks-sum").textContent);
   await click('[data-fk="loops:' + QK + ':toy"]');
   await sleep(500);
-  r.loopsOpened = await page.evaluate(() => { const d = document.querySelector('[data-fold="services"]'); const s = document.getElementById("svc-toy");
-    const b = s && s.getBoundingClientRect(); return !!(d && d.open && b && b.top >= 0 && b.top < innerHeight); });
+  r.loopsOpened = await page.evaluate(() => { const s = document.getElementById("svc-toy");
+    const b = s && s.getBoundingClientRect(); return !!(b && b.top >= 0 && b.top < innerHeight && document.activeElement === s); });
 });
 // Stopped from the page: the content and the live toggle no longer take input.
 await step('stopped from the page', async () => {
@@ -192,7 +215,14 @@ log=$P/log; svclog=$COORD_DATA/services/toy.log
 eq "every step of the page ran" "" "$(v failedAt)"
 n() { local c; c=$(grep -c "$1" "$2" 2>/dev/null); echo "${c:-0}"; }
 
+eq "the rail groups each task once by what it asks" "Your decisions 2|Running 1|Other open tasks 1|Still for over 7 days 1|Closed 0|5" "$(v groups)|$(v rows)"
+eq "a decision says what to decide, in the record's words" "Pick a fix" "$(v alphaWhat)"
+eq "a decision that only says developer takes its handoff's words" "Choose the color of the banner." "$(v handoffWhat)"
+eq "and shows them in full on the right, with the copy button" "Choose the color of the banner. true" "$(v handoffDecide) $(v copyButton)"
+eq "a task still for 20 days is folded with the stale ones, its age marked" "row idle age old true" "$(v stillRow)"
+eq "its detail says how long it has been still" "pill idle old:idle 20 days" "$(v stillPill)"
 eq "a degraded service with a stalled loop is in Needs you, in hours and minutes" true "$(v stalledInNeedsYou)"
+eq "its loop is a red pill" "lpill bad:loop 11 h · stalled" "$(v loopPill)"
 eq "the Restart choice takes focus" "pick:svc:toy:confirm" "$(v chooserFocus)"
 eq "Escape closes the choice and gives focus back" "choose:svc:toy:confirm true" "$(v chooserEscapeFocus) $(v chooserClosed)"
 eq "a confirm option opens its question with focus" "ask:svc:toy:confirm|service-verb||toy|restart-a" "$(v askFocus)"
@@ -221,7 +251,7 @@ eq "a card with no action button has no actions heading" "0 false" "$(v quietBut
 eq "every card ends with where to act" "To change this task, write to the coordinator." "$(v quietLast)"
 eq "a service's loops are one line of their own" "3 loops of service toy" "$(v loopsLine)"
 eq "and are not in the task's tree" 0 "$(v quietTree)"
-eq "nor in the top summary" "3 tasks · 2 agents running · 0 waiting" "$(v summary)"
+eq "nor in the top summary" "5 tasks · 2 agents running · 0 waiting" "$(v summary)"
 eq "the loops link opens Services at that service" true "$(v loopsOpened)"
 eq "each press ran once" "1 1" "$(n $'\tinbox-seen\t' "$log") $(n $'\thold-off\t' "$log")"
 ok "the stop ended the server" sh -c "i=0; while kill -0 $pid 2>/dev/null && [ \$i -lt 50 ]; do sleep 0.1; i=\$((i+1)); done; ! kill -0 $pid 2>/dev/null"
@@ -243,22 +273,27 @@ print(json.dumps({"keys": sorted(en), "en": sorted({cut(v) for k, v in en.items(
 const page = await browser.getPage("panel-check");
 await page.setViewportSize({ width: 1280, height: 900 });
 await page.goto("__URL__");
-await page.waitForSelector("#tasks article", { timeout: 20000 });
+await page.waitForSelector("#detail article", { timeout: 20000 });
 const r = {};
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const text = (sel) => page.evaluate((s) => { const e = document.querySelector(s); return e ? e.textContent.trim() : ""; }, sel);
 let failed = "";
 async function step(name, fn) { if (failed) return; try { await fn(); } catch (e) { failed = name + ": " + String(e && e.message || e).split("\n")[0]; } }
+const pick = async (rel) => { await page.click('[data-fk="row:' + rel + '"]', { timeout: 10000 }); await page.waitForSelector('#detail [data-fold="task-detail:' + rel + '"]', { timeout: 10000 }); };
 await step("headings and words", async () => {
+  await pick("company/ACME-1-alpha");
   r.lang = await page.evaluate(() => document.documentElement.lang);
   r.title = await page.evaluate(() => document.title);
-  r.headings = await page.evaluate(() => [...document.querySelectorAll("h2")].map((e) => e.textContent.trim()).join("|"));
-  r.state = await text("#tasks .ag-row .st");
+  r.headings = await page.evaluate(() => [...document.querySelectorAll("#main > section > h2, #main > section > div > h2")].map((e) => e.textContent.trim()).join("|"));
+  r.groups = await page.evaluate(() => [...document.querySelectorAll("#rail h2")].map((h) => h.firstChild.textContent).join("|"));
+  r.decide = await text("#detail .decide .k");
+  r.state = await text("#detail .ag-row .st");
+  r.heldPill = await text("#detail .pill.bad");
   r.holdButton = await text('button[data-fk^="attn:hold:"]');
   r.loop = await page.evaluate(() => [...document.querySelectorAll("#attn .attn-item .what")].map((e) => e.textContent).find((x) => /^toy:/.test(x)) || "");
 });
 await step("a question", async () => {
-  await page.click('[data-fk="fold:services"]', { timeout: 10000 });
+  await page.click('[data-fk="fold:svc-more:toy"]', { timeout: 10000 });
   r.svcLine = await page.evaluate(() => [...document.querySelectorAll("ul.lines li")].map((e) => e.textContent).find((x) => /^loop:/.test(x)) || "");
   await page.click('[data-fk="choose:svc:toy:confirm"]', { timeout: 10000 });
   await page.click('[data-fk="opt:svc:toy:confirm|service-verb||toy|restart-a"]', { timeout: 10000 });
@@ -276,7 +311,7 @@ await step("an action and its result", async () => {
 });
 await step("the stop button in Portuguese", async () => {
   const SB = "task:company/ACME-6-stopper";
-  await page.click('[data-fk="fold:task-detail:company/ACME-6-stopper"]', { timeout: 10000 });
+  await pick("company/ACME-6-stopper");
   r.stopButton = await text('button[data-fk^="' + SB + '|sweep-task"]');
   r.blockHint = await page.evaluate((g) => { const b = document.querySelector('button[data-fk^="' + g + '|hold-on"]'); const h = b && b.closest(".grp").querySelector(".hint"); return h ? h.textContent : ""; }, SB);
   r.blockButton = await text('button[data-fk^="' + SB + '|hold-on"]');
@@ -286,9 +321,9 @@ await step("the stop button in Portuguese", async () => {
   await page.click('[data-fk^="go:' + SB + '|sweep-task"]', { timeout: 10000 });
   await page.waitForSelector('[data-fk="dismiss:' + SB + '"]', { timeout: 15000 });
   r.stopWord = await text('[data-fk="res:' + SB + '"] .res-head .st');
-  r.quietLast = await page.evaluate(() => { const c = [...document.querySelectorAll("#tasks article")].find((a) => a.querySelector('[data-fk="fold:task-detail:company/ACME-7-quiet"]')); return c ? c.lastElementChild.textContent : ""; });
-  r.loopsLine = await text("#tasks .loops");
-  r.heldPill = await text("#tasks .pill.bad");
+  await pick("company/ACME-7-quiet");
+  r.quietLast = await page.evaluate(() => { const c = document.querySelector("#detail article"); return c ? c.lastElementChild.textContent : ""; });
+  r.loopsLine = await text("#detail .loops");
 });
 await step("no key and no English", async () => {
   await page.evaluate(() => { for (const d of document.querySelectorAll("details")) d.open = true; });
@@ -319,7 +354,9 @@ json=$(printf '%s\n' "$out" | sed -n 's/^RESULTS //p' | tail -1)
 if [ -z "$json" ]; then echo "FAIL: the Portuguese browser script did not finish (exit $rc)"; printf '%s\n' "$out" | tail -20; exit 1; fi
 eq "pt-BR: every step of the page ran" "" "$(v failedAt)"
 eq "pt-BR: the page says its language" "pt-BR Painel do coordinator" "$(v lang) $(v title)"
-eq "pt-BR: the main headings" "Precisa de você|Tarefas abertas|Todo o resto" "$(v headings)"
+eq "pt-BR: the main headings" "Precisa de você|Serviços|Todo o resto" "$(v headings)"
+eq "pt-BR: the rail's groups" "Suas decisões|Rodando|Outras abertas|Paradas há mais de 7 dias|Fechadas" "$(v groups)"
+eq "pt-BR: the decision block" "O que falta de você" "$(v decide)"
 eq "pt-BR: a state word" "rodando" "$(v state)"
 eq "pt-BR: a button says what will happen" "Liberar merge desta tarefa…pergunta antes" "$(v holdButton)"
 eq "pt-BR: the stop button names what it stops" "Parar o que esta tarefa deixou rodando (2 navegadores, 1 container)…pergunta antes" "$(v stopButton)"

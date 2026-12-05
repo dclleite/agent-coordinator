@@ -223,7 +223,7 @@ problems_json=$(paste -sd, "$parts/problems.json" 2>/dev/null)
     printf '%s' "$health" | json_pairs | awk -F'\t' '
       function flush() { if (n == "") return; r++
         if (s == "ok") { ok++; if (n == "disk_free_gb") disk = v; if (n == "mem_free_pct") mem = v }
-        else bad = bad "- " n ": " v (l == "" ? "" : " (limit " l ")") " " s "\n"
+        else bad = bad "- " n ": " v (l == "" ? "" : " (limit " l ")") " " (s == "FULL" ? "at its limit" : s) "\n"
         n = "" }
       $1 == "verdict" { verdict = $2 } $1 == "name" { flush(); n = $2; v = ""; l = ""; s = "" }
       $1 == "value" { v = $2 } $1 == "limit" { l = $2 } $1 == "state" { s = $2 }

@@ -10,6 +10,9 @@ fails 1 "low disk" env HEALTH_DISK_FREE_GB=7 HEALTH_MEM_FREE_PCT=35 HEALTH_CONTA
 eq "reason named" "unhealthy: disk" "$(HEALTH_DISK_FREE_GB=7 HEALTH_MEM_FREE_PCT=35 HEALTH_CONTAINERS=4 $H 2>/dev/null | tail -1)"
 fails 1 "threshold is inclusive-fail below" env HEALTH_DISK_FREE_GB=14 HEALTH_MEM_FREE_PCT=20 HEALTH_CONTAINERS=12 $H
 ok "exactly at thresholds" env HEALTH_DISK_FREE_GB=15 HEALTH_MEM_FREE_PCT=20 HEALTH_CONTAINERS=12 $H
+# A max reading exactly at its limit is FULL: named in the verdict, never a refused launch.
+eq "at its max is FULL and named" "containers=12 max=12 FULL|at-limit: containers" "$(env "${R[@]}" HEALTH_CONTAINERS=12 $H | sed -n '3p;$p' | paste -sd'|' -)"
+eq "low disk and a full reading: both named" "unhealthy: disk; at-limit: containers" "$(env HEALTH_DISK_FREE_GB=7 HEALTH_MEM_FREE_PCT=35 HEALTH_CONTAINERS=12 $H 2>/dev/null | tail -1)"
 # An engine that does not answer is shown as unknown and stops nothing; disk and memory still decide.
 ok "containers unknown is not unhealthy" env "${R[@]}" HEALTH_CONTAINERS=unknown $H
 eq "containers unknown line" "containers=unknown max=12 unknown" "$(env "${R[@]}" HEALTH_CONTAINERS=unknown $H | sed -n 3p)"
@@ -63,6 +66,15 @@ ok "unknown row line" grep -qx 'resource.broken=unknown max=3 unknown' <<< "$OUT
 eq "only the high row is a reason" "unhealthy: stuff" "$(echo "$OUT" | tail -1)"
 printf 'browsers\techo 2\t1\t-\t-\tauto\n' > "$FIX/.private/config/resources.tsv"
 ok "a private row overrides the tracked one" grep -qx 'resource.browsers=2 max=1 HIGH' <<< "$(env PATH="$NODOCKER" "${R[@]}" $H 2>/dev/null)"
+printf 'worktrees\techo 20\t20\t-\t-\tconfirm\n' > "$FIX/.private/config/resources.tsv"
+OUT=$(env PATH="$NODOCKER" "${R[@]}" $H); rc=$?
+eq "a resource row at its limit launches" 0 "$rc"
+ok "and reads FULL" grep -qx 'resource.worktrees=20 max=20 FULL' <<< "$OUT"
+eq "the verdict says it is at its limit" "at-limit: worktrees" "$(echo "$OUT" | tail -1)"
+ok "json carries the FULL state" python3 -c 'import json,sys; d=json.loads(sys.argv[1]); assert d["verdict"]=="at-limit: worktrees"; assert {"name":"resource.worktrees","value":"20","limit":"20","state":"FULL"} in d["readings"]' "$(env PATH="$NODOCKER" "${R[@]}" $H --json)"
+printf 'panel\techo 1\t1\t-\t-\tauto\n' > "$FIX/.private/config/resources.tsv"
+eq "a one-at-a-time row at its limit is its normal state" "resource.panel=1 max=1 ok|healthy" "$(env PATH="$NODOCKER" "${R[@]}" $H | grep -E '^(resource\.panel|healthy)' | paste -sd'|' -)"
+printf 'browsers\techo 2\t1\t-\t-\tauto\n' > "$FIX/.private/config/resources.tsv"
 
 # --json prints the board's health object and exits 0 once printed.
 J=$(env PATH="$NODOCKER" "${R[@]}" $H --json); rc=$?

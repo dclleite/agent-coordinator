@@ -117,6 +117,11 @@ sed -i.bak 's/"value": "0", "limit": "12", "state": "ok"/"value": "unknown", "li
 COORD_TOOLS=$T/well $S/board.sh
 eq "healthy with an unknown reading" "Verdict: healthy|- containers: unknown (limit 12) unknown|- 2 other readings ok" \
   "$(sed -n '/^## Machine/,/^## /p' "$M" | grep -v '^#' | grep . | grep -v 'not owned' | paste -sd'|' -)"
+# A reading at its max: the verdict says so and the reading is listed as at its limit.
+sed -i.bak 's/"verdict": "healthy"/"verdict": "at-limit: containers"/; s/"value": "unknown", "limit": "12", "state": "unknown"/"value": "12", "limit": "12", "state": "FULL"/' "$T/well/health.sh"
+COORD_TOOLS=$T/well $S/board.sh
+eq "a reading at its limit is named" "Verdict: at-limit: containers|- containers: 12 (limit 12) at its limit|- 2 other readings ok" \
+  "$(sed -n '/^## Machine/,/^## /p' "$M" | grep -v '^#' | grep . | grep -v 'not owned' | paste -sd'|' -)"
 
 # An input that answers something else counts as missing.
 printf '#!/bin/bash\necho "not json"\n' > "$T/tools/service.sh"

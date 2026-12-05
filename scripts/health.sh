@@ -1,6 +1,7 @@
 #!/bin/bash
 # health.sh [--json]  ->  three readings, one line per resource row and a verdict;
 # exit 0 when disk and memory are known and every reading is within limits (--json exits 0 whenever it printed)
+# A reading exactly at its max is FULL: within limits, so no launch is refused, but the verdict names it (at-limit: <names>).
 set -u
 . "$(dirname "$0")/lib.sh"
 . "$ROOT/config/health.conf"
@@ -34,13 +35,14 @@ mem=${HEALTH_MEM_FREE_PCT:-$(memory)}
 cont=${HEALTH_CONTAINERS:-$(containers)}
 disk=$(number "$disk"); mem=$(number "$mem"); cont=$(number "$cont")
 
-reasons=""; lines=""; readings=""
+reasons=""; full=""; lines=""; readings=""
 # report <label> <value> <limit-name> <limit> <min|max> <reason-name> <word when out of range> [unknown-ok]
 report() {
   local state=ok
   if [ "$2" = unknown ]; then state=unknown; [ -n "${8:-}" ] || reasons=${reasons:+$reasons, }"$6 unknown"
   elif { [ "$5" = min ] && [ "$2" -lt "$4" ]; } || { [ "$5" = max ] && [ "$2" -gt "$4" ]; }; then
     state=$7; reasons=${reasons:+$reasons, }$6
+  elif [ "$5" = max ] && [ "$2" -eq "$4" ]; then state=FULL; full=${full:+$full, }$6
   fi
   add "$1" "$2" "$3" "$4" "$state"
 }
@@ -57,11 +59,15 @@ report containers "$cont" max "$MAX_RUNNING_CONTAINERS" max containers HIGH unkn
 while IFS= read -r r; do
   [ -n "$r" ] || continue
   split_row "$r"
-  add "resource.$F1" "$F2" max "$F3" "$F4"
+  state=$F4
+  # A limit of 1 is a one-at-a-time row (the open panel itself): being at it is that row's normal state.
+  if [ "$F4" = ok ] && [ "$F3" != 1 ] && [ "$F2" -eq "$F3" ] 2>/dev/null; then state=FULL; full=${full:+$full, }$F1; fi
+  add "resource.$F1" "$F2" max "$F3" "$state"
   [ "$F4" = HIGH ] && reasons=${reasons:+$reasons, }$F1
 done <<< "$("$SCRIPTS/sweep.sh" --readings 2>/dev/null)"
 
 if [ -z "$reasons" ]; then verdict=healthy; else verdict="unhealthy: $reasons"; fi
+if [ -n "$full" ]; then [ -z "$reasons" ] && verdict="at-limit: $full" || verdict="$verdict; at-limit: $full"; fi
 if [ $json -eq 1 ]; then
   printf '{"verdict":%s,"readings":[%s]}\n' "$(json_str "$verdict")" "$readings"; exit 0
 fi

@@ -103,6 +103,12 @@ fails 1 "page uses no browser dialog" grep -qE '(alert|confirm|prompt)\(' "$H"
 fails 1 "page names no network address at all" grep -qiE 'https?://|//[a-z0-9.-]+\.[a-z]{2,}/' "$H"
 ok "page asks for no favicon from the server" grep -qF '<link rel="icon" href="data:,">' "$H"
 fails 1 "served page has every placeholder filled" grep -qF '__PANEL_' "$W/body"
+# The vendored tokens are inlined, the dark scales under the system's theme; the CSP stays as it was.
+ok "the vendored tokens are in the page" grep -qF -- '--slate-1: #fcfcfd' "$W/body"
+ok "with every vendored file" python3 -c 'import re,sys; b=open(sys.argv[1]).read(); assert all(x in b for x in ("--font-sans", "--size-3", "--radius-2", "--shadow-2", "--indigo-9", "--amber-9", "--grass-9", "--tomato-9"))' "$W/body"
+ok "the dark scales follow the system's theme" python3 -c 'import sys; b=open(sys.argv[1]).read(); i=b.index("--slate-1: #111113"); assert b.rfind("@media (prefers-color-scheme: dark)", 0, i) > b.rfind("--slate-12: #1c2024", 0, i) > 0' "$W/body"
+fails 1 "no class switch is left for the dark scales" grep -qF '.dark-theme' "$W/body"
+ok "the CSP still allows no other source" grep -qi "^content-security-policy: default-src 'none'; script-src 'nonce-" "$W/hdr"
 
 # The locale tables: one file per language, every key in English, nothing the page writes left outside them.
 cat > "$W/locale-check.py" <<'LOCALE_EOF'
@@ -219,7 +225,7 @@ elif check == "literals":
         keep start end block noopener noreferrer blank referrer self href http https protocol digit numeric short
         month day hour minute second maximumFractionDigits replace notRead LOW HIGH lock warn reap preview sweep
         locale lang strings scripts sh url health on off all stop restart every ago s detail tick zero other note en
-        data i18n title px disk
+        data i18n title px disk FULL decisions other alert check clock copy needs ledger ol
         """.split())
     machine |= set(re.findall(r'\bid="([a-z-]+)"', page)) | set(re.findall(r'fold\("([a-z]+)"', script))
     for s in literals:
@@ -230,7 +236,7 @@ elif check == "literals":
         sentence = re.search(r"[A-Za-z] +[A-Za-z]", s) and not re.fullmatch(r"scripts/[a-z-]+\.sh [a-z]+", s)
         allowed = classes | {"use", "strict", "confirm", "noopener", "noreferrer"} if sentence else machine
         # A capital marks a word for people unless it is a key name, a header or a reading state the data carries.
-        caps = {"Escape", "Enter", "POST", "Panel", "Token", "Content", "Type", "LOW", "HIGH", "GB"}
+        caps = {"Escape", "Enter", "POST", "Panel", "Token", "Content", "Type", "LOW", "HIGH", "FULL", "GB"}
         foreign = [w for w in words if (w not in caps if w[0].isupper() else w not in allowed)]
         if foreign:
             out.append("English left in the page's script: %r" % s)
@@ -342,6 +348,16 @@ eq "board carries the ledger tail of open tasks" "company/ACME-1-alpha" "$(bj '"
 eq "the ledger tail is the last 8 lines" "8 line 3 line 10" "$(bj '(lambda l: "%d %s %s" % (len(l), l[0]["text"], l[-1]["text"]))(j["panel"]["ledgers"]["company/ACME-1-alpha"])')"
 eq "board carries closed tasks, newest first, with their stage" "company/ACME-2-beta:Beta closed:done personal/ACME-3-gamma:Gamma abandoned:build" \
   "$(bj '" ".join(c["task"]+":"+c["title"]+":"+c["stage"] for c in j["panel"]["closed"])')"
+# What a decision needs, from the newest handoff to the coordinator; and when each open task's record last changed.
+printf 'Old.\n\n## Needs the developer\n\nOld question.\n' | COORD_NOW=2026-01-01T09:00:00+00:00 $S/handoff-write.sh "$A" worker coordinator >/dev/null
+printf '## Needs the developer\n\nPick **one** of two.\n\n## Evidence\n\nNone.\n' | COORD_NOW=2026-01-01T10:00:00+00:00 $S/handoff-write.sh "$A" sub-coordinator coordinator >/dev/null
+printf '## Needs the developer\n\nNot to the coordinator.\n' | COORD_NOW=2026-01-01T11:00:00+00:00 $S/handoff-write.sh "$A" coordinator sub-coordinator >/dev/null
+sleep 1.1; req GET /api/board -H "X-Panel-Token: $(tok)" >/dev/null
+eq "the newest handoff to the coordinator gives what the decision needs, that section only" "Pick **one** of two." "$(bj 'j["panel"]["needs"]["company/ACME-1-alpha"]')"
+eq "every open task has when its record last changed" "company/ACME-1-alpha" "$(bj '" ".join(sorted(j["panel"]["activity"]))')"
+ok "as a time with its zone" python3 -c 'import datetime,sys; datetime.datetime.fromisoformat(sys.argv[1])' "$(bj 'j["panel"]["activity"]["company/ACME-1-alpha"]')"
+# Those handoffs are read here so the inbox checks below count only their own.
+$S/report.sh >/dev/null 2>&1
 # A rebuild that fails is said, not served as current.
 chmod a-w "$COORD_DATA"; sleep 1.1
 req GET /api/board -H "X-Panel-Token: $(tok)" >/dev/null

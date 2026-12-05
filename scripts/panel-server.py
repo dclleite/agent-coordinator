@@ -44,6 +44,10 @@ APPLIES = {
     "hold-all-off": lambda t, g: g,
     "sweep-task": lambda t, g: bool(t.get("_stop")),
 }
+# The design tokens the page's style sheet builds on, in this order; Radix's dark scales follow the system's theme.
+VENDOR_CSS = ["open-props/" + n + ".min.css" for n in ("fonts", "sizes", "borders", "shadows")] + [
+    "radix-colors/%s%s.css" % (c, d) for d in ("", "-dark") for c in ("slate", "indigo", "amber", "grass", "tomato")]
+NEEDS_MAX = 1500
 # Confirmed, these actions get --confirmed: the developer's answer covers what asks first (a service verb, a task's sweep).
 CONFIRMED_FLAG = ("service", "sweep-task")
 
@@ -284,25 +288,26 @@ class Panel:
                 return None
         if not isinstance(board, dict):
             return None
-        closed, ledgers = self.task_extras()
+        closed, ledgers, activity, needs = self.task_extras()
         # A thread a service binding names is that service's loop, not an agent of the task that started it.
         loops = {th: name for name, s in self.services().items() for th in s["threads"]}
         for x in board.get("tasks") or []:
             for ag in (x.get("agents") or []) if isinstance(x, dict) else []:
                 if isinstance(ag, dict) and ag.get("thread") in loops:
                     ag["service"] = loops[ag["thread"]]
-        board["panel"] = {"rebuilt": self.board_ok, "closed": closed, "ledgers": ledgers,
+        board["panel"] = {"rebuilt": self.board_ok, "closed": closed, "ledgers": ledgers, "activity": activity, "needs": needs,
                           "idle_min": self.idle / 60, "refresh_sec": self.refresh}
         return board
 
     def task_extras(self):
-        """Closed tasks, newest first, and the ledger tail of every open task, keyed scope/folder."""
-        closed, ledgers = [], {}
+        """Closed tasks, newest first; and per open task, keyed scope/folder: its ledger tail, when its record last
+        changed, and the "Needs the developer" section of its latest handoff to the coordinator."""
+        closed, ledgers, activity, needs = [], {}, {}, {}
         root = os.path.join(self.data, "tasks")
         try:
             scopes = sorted(os.listdir(root))
         except OSError:
-            return closed, ledgers
+            return closed, ledgers, activity, needs
         for s in scopes:
             sd = os.path.join(root, s)
             if not os.path.isdir(sd):
@@ -313,6 +318,12 @@ class Panel:
                 ledger = os.path.join(d, "ledger.md")
                 if fm.get("status") == "open":
                     ledgers[s + "/" + t] = ledger_tail(ledger, LEDGER_TAIL)
+                    when = last_change(d)
+                    if when:
+                        activity[s + "/" + t] = datetime.datetime.fromtimestamp(when).astimezone().isoformat(timespec="seconds")
+                    text = needs_section(os.path.join(d, "handoffs"))
+                    if text:
+                        needs[s + "/" + t] = text
                 elif fm.get("status") == "closed":
                     try:
                         when = os.path.getmtime(ledger if os.path.exists(ledger) else os.path.join(d, "task.md"))
@@ -324,7 +335,7 @@ class Panel:
         closed.sort(key=lambda c: c["_t"], reverse=True)
         for c in closed:
             del c["_t"]
-        return closed[:CLOSED_MAX], ledgers
+        return closed[:CLOSED_MAX], ledgers, activity, needs
 
     def log(self, cls, aid, target, code):
         # A refused press carries what the request sent: keep it one short printable field.
@@ -633,7 +644,8 @@ def make_handler(panel):
             # Read by the page as JSON text, never run: <, > and & are escaped so no text can close the block.
             data = (json.dumps({"lang": lang, "strings": strings}, ensure_ascii=False, sort_keys=True)
                     .replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026"))
-            html = (html.replace("__PANEL_TOKEN__", panel.token).replace("__PANEL_NONCE__", nonce)
+            html = (html.replace("__PANEL_VENDOR_CSS__", vendor_css(os.path.join(os.path.dirname(panel.page_path), "vendor")))
+                    .replace("__PANEL_TOKEN__", panel.token).replace("__PANEL_NONCE__", nonce)
                     .replace("__PANEL_REFRESH__", str(panel.refresh))
                     .replace("__PANEL_IDLE__", "%g" % (panel.idle / 60))
                     .replace("__PANEL_LANG__", lang).replace("__PANEL_LOCALE__", data))
@@ -688,6 +700,65 @@ def ledger_tail(path, n):
         if len(c) == 3:
             out.append({"time": c[0], "event": c[1], "text": c[2]})
     return out
+
+
+def last_change(d):
+    """Seconds since the epoch of the newest write to the task's record, handoffs included; 0 when none is readable."""
+    paths = [os.path.join(d, n) for n in ("task.md", "ledger.md", "agents.tsv")]
+    try:
+        paths += [os.path.join(d, "handoffs", n) for n in os.listdir(os.path.join(d, "handoffs")) if n.endswith(".md")]
+    except OSError:
+        pass
+    times = []
+    for p in paths:
+        try:
+            times.append(os.path.getmtime(p))
+        except OSError:
+            pass
+    return max(times, default=0)
+
+
+def needs_section(folder):
+    """The text under "## Needs the developer" in the newest handoff addressed to the coordinator; "" when it has none."""
+    try:
+        names = sorted((n for n in os.listdir(folder) if n.endswith(".md")), reverse=True)
+    except OSError:
+        return ""
+    for n in names:
+        path = os.path.join(folder, n)
+        if frontmatter(path).get("to") != "coordinator":
+            continue
+        try:
+            with open(path, encoding="utf-8", errors="replace") as f:
+                lines = f.read().splitlines()
+        except OSError:
+            return ""
+        out, inside = [], False
+        for line in lines:
+            if line.startswith("## "):
+                if inside:
+                    break
+                inside = line[3:].strip().lower() == "needs the developer"
+            elif inside:
+                out.append(line)
+        text = "\n".join(out).strip()
+        return text[:NEEDS_MAX] + ("…" if len(text) > NEEDS_MAX else "")
+    return ""
+
+
+def vendor_css(folder):
+    """The vendored style sheets, in VENDOR_CSS order, as one text for the page's first <style>."""
+    parts = []
+    for name in VENDOR_CSS:
+        try:
+            with open(os.path.join(folder, name), encoding="utf-8") as f:
+                css = f.read()
+        except OSError:
+            continue
+        if name.endswith("-dark.css"):
+            css = "@media (prefers-color-scheme: dark) {\n%s\n}" % re.sub(r"\.dark,\s*\.dark-theme", ":root", css)
+        parts.append(css.replace("</", "<\\/"))
+    return "\n".join(parts)
 
 
 def write_atomic(path, text):
