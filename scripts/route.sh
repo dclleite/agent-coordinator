@@ -189,6 +189,28 @@ refuse_kind() { # <provider> <accepted> <where>
   has_kind "$kind" "$2" || die 1 "refused: $1 ($kind account) must not run for $3 (accepts: ${2:-nothing})"
 }
 
+# Non-company accounts must also pass the scopes of routed paths and task records below their path.
+check_contained_scopes() {
+  local provider=$1 path=$2 low base scope root records
+  [ "$(kind_of "$provider")" != company ] || return 0
+  low=$(lower "${path%/}")
+  while IFS=$'\t' read -r base _ scope; do
+    [ "$base" != '*' ] || continue
+    case "$(lower "${base%/}")/" in
+      "$low"/*) refuse_kind "$provider" "$(accepts_of "$scope")" "$path, which contains a routed $scope folder" ;;
+    esac
+  done <<< "${ROUTES%$'\n'}"
+  for root in "${DATA_ROOTS[@]}"; do
+    while IFS= read -r scope; do
+      records=$(physical "$root/tasks/$scope")
+      if under "$(lower "$(resolve "$root")")" "$path" ||
+        under "$(lower "$records")" "$path" || under "$low" "$records"; then
+        refuse_kind "$provider" "$(accepts_of "$scope")" "$path, which reaches records of the $scope scope"
+      fi
+    done < <(busy_scopes "$root")
+  done
+}
+
 # A linked worktree also carries the scope of its main checkout, wherever the worktree was placed.
 check_worktree_origin() {
   local dir=$2 git_dirs main row scope
@@ -229,6 +251,7 @@ check_path() {
     if [ "$n" = "$acc" ]; then refuse_kind "$1" "$acc" "$real ($scope scope)"
     else refuse_kind "$1" "$n" "$real ($scope scope), which holds a data root with records of other scopes"; fi
   fi
+  check_contained_scopes "$1" "$real"
   check_worktree_origin "$1" "$real"
 }
 
@@ -268,6 +291,7 @@ check_task() {
     # The coordinator's folder is judged where the agent runs (check_path), so an outside worktree of it stays open.
     if [ "$BOUNDARY" = strict ] && ! in_folder "$real"; then acc=$(narrow_below "$real" "$acc"); fi
     refuse_kind "$1" "$acc" "$real ($sc scope), a repository of the task"
+    check_contained_scopes "$1" "$real"
     check_worktree_origin "$1" "$real"
   done < <(task_repos "$2")
 }

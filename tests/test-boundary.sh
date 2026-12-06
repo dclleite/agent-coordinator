@@ -12,20 +12,26 @@ printf 'ACCOUNT_BOUNDARY=unknown\n' > "$F"
 fails 2 "invalid mode stops routing" $R check codex "$FIX"
 printf 'ACCOUNT_BOUNDARY=light\n' > "$F"
 
-ok "light: codex in the coordinator folder while company records exist" $R check codex "$FIX"
-ok "light: codex in the data root" $R check codex "$COORD_DATA/tasks"
-ok "light: codex in a parent folder of the data root" $R check codex "$_TMPROOT"
-eq "light: pick prefers the wildcard provider for a personal task" codex "$($R pick "$P")"
+mkdir "$FIX/scripts" "$_TMPROOT/standalone"
+ok "light: codex beside the data root" $R check codex "$FIX/scripts"
+ok "light: codex in personal records" $R check codex "$P"
+fails 1 "light: codex refused inside company records" $R check codex "$D"
+fails 1 "light: codex refused in the coordinator folder holding company records" $R check codex "$FIX"
+fails 1 "light: codex refused in the data root's tasks folder" $R check codex "$COORD_DATA/tasks"
+fails 1 "light: codex refused in a parent folder of the data root" $R check codex "$_TMPROOT"
+eq "light: pick prefers the wildcard provider from a standalone folder" codex "$($R pick "$P" "$_TMPROOT/standalone")"
 eq "light: pick prefers the explicitly routed provider for a personal repository" claude "$($R pick "$P" "$PE/app")"
-eq "light: candidates for a personal task in the coordinator folder" $'codex\nclaude' "$($R candidates "$P")"
+eq "light: candidates for a personal task in the coordinator folder" claude "$($R candidates "$P")"
 eq "light: candidates for a company task" claude "$($R candidates "$D")"
-ok "light: record a personal sub-coordinator in the coordinator folder" $S/agent-add.sh "$P" sub-coordinator codex gpt-6.2-sol medium "$FIX" - - thr_1
+ok "light: record a personal sub-coordinator beside the data root" $S/agent-add.sh "$P" sub-coordinator codex gpt-6.2-sol medium "$FIX/scripts" - - thr_1
 fails 1 "light: codex still refused for a company task" $R check-task codex "$D"
 fails 1 "light: codex refused as company sub-coordinator" $S/agent-add.sh "$D" sub-coordinator codex gpt-6.2-sol medium "$FIX" - - thr_2
 fails 1 "light: codex still refused for a company path" $R check codex "$CO/team/service"
 
 $S/task-set.sh "$P" repositories "$PE/app, $_TMPROOT"
-ok "light: codex can run a task naming a repository that holds the data root" $R check-task codex "$P"
+fails 1 "light: a task naming a repository that holds the data root refuses codex" $R check-task codex "$P"
+$S/task-set.sh "$P" repositories "$FIX"
+fails 1 "light: a task naming the coordinator folder holding company records refuses codex" $R check-task codex "$P"
 $S/task-set.sh "$P" repositories "$PE/app, $CO/team/service"
 fails 1 "light: a personal task naming a company path refuses codex" $R check-task codex "$P"
 eq "light: pick respects a company path named in a personal task" claude "$($R pick "$P")"
@@ -61,3 +67,13 @@ mv "$admin" "$admin.moved"
 fails 1 "light: a broken linked worktree is refused from a nested path" $R check codex "$personal_wt/subdir/new"
 printf 'ACCOUNT_BOUNDARY=strict\n' > "$F"
 fails 1 "strict: a broken linked worktree is refused" $R check codex "$personal_wt"
+
+# A restricted route under an otherwise eligible path is enough, even with no data root there.
+mkdir -p "$PE/app/restricted"
+printf '%s\tclaude\tcompany\n' "$PE/app/restricted" >> "$COORD_DATA/config/routing.tsv"
+$S/task-set.sh "$P" repositories "$PE/app"
+for mode in strict light; do
+  printf 'ACCOUNT_BOUNDARY=%s\n' "$mode" > "$F"
+  fails 1 "$mode: codex refused in an ancestor of a company route" $R check codex "$PE"
+  fails 1 "$mode: a listed ancestor of a company route refuses codex" $R check-task codex "$P"
+done
