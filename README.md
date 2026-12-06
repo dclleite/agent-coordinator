@@ -1,157 +1,173 @@
 # Agent Coordinator
 
-You talk to one AI agent thread; it hands each request to other agents and keeps a written record of every task.
-It exists for one developer running many tasks at once across a few repositories, so the state of every task lives in files instead of in the developer's head and a dozen terminal tabs.
-It passes your words on unchanged, and stops for you only at two gates: agreeing a complex task before work starts, and reviewing the result before anything goes public.
-It is a folder of instructions, shell scripts and tests, not a service: any agent that reads `AGENTS.md` can be the coordinator, and nothing keeps running unless you start it.
+Agent Coordinator gives one developer a single thread for running multiple AI-assisted tasks across repositories.
+It forwards your requests verbatim, routes work to eligible agents, and keeps task records on your machine so you can resume work across sessions.
+
+Use it if you run several tasks at once, want to combine agent programs or accounts, or need to keep work and personal projects on different accounts.
+It runs in T3 Code or a terminal and works with a single agent program too.
+
+- Send one request and get a short receipt while agents work in their own threads or terminals.
+- Use different providers for implementation and review when the task and repository allow both.
+- Review the result before publication and put a merge on hold by saying “do not merge.”
+- See open tasks, decisions, and resource use on a local board.
+
+## Contents
+
+- [Quick start](#quick-start)
+- [How the work flows](#how-the-work-flows)
+- [Providers and models](#providers-and-models)
+- [Work and personal accounts](#work-and-personal-accounts)
+- [Local board and maintenance](#local-board-and-maintenance)
+- [Where things live](#where-things-live)
+- [Limits](#limits)
+- [License](#license)
 
 ## Quick start
 
+Requirements include macOS or Linux, Bash 3.2 or later, Git, standard POSIX tools, either `shasum` or `sha256sum`, and an agent you can run in T3 Code or from a terminal.
+Python 3 enables the local web panel.
+
+Copy the HTTPS clone URL from the **Code** menu on this repository's GitHub page.
+Run the following and paste the URL when prompted.
+
 ```sh
-git clone https://github.com/dclleite/agent-coordinator.git coordinator
-cd coordinator
-scripts/setup.sh --check   # what is missing; changes nothing
-scripts/setup.sh           # creates .private/, sets the git hooks, finds your agent CLIs
+printf 'Repository clone URL: '
+IFS= read -r clone_url
+git clone "$clone_url" coordinator &&
+  cd coordinator &&
+  scripts/setup.sh
 ```
 
-Then open the folder in your agent (a T3 Code thread, or any terminal agent) and say "set up the coordinator".
-The `coordinator-setup` skill finishes what only you can decide, in one message: which folders are company work, which account each agent CLI is signed in with, and the private terms the public check must never let out (`playbooks/setup.md`).
+Setup creates the local files, installs the Git hooks, and looks for agent CLIs.
+Use `scripts/setup.sh --check` to inspect setup without making changes.
 
-From then on, describe a task or paste a ticket in that same thread.
-It answers in a few lines: which task, who was started, where.
-"What is running?" prints the board.
+Open the cloned folder in [T3 Code](runtimes/t3.md) or a [terminal agent](runtimes/terminal.md) and say “set up the coordinator.”
+The [setup guide](playbooks/setup.md) covers the choices the agent needs from you, including which folders are for work and which accounts it may use.
+For a terminal coordinator, launch its session with `COORD_ROLE=coordinator` so the guard can identify it.
 
-Requirements: bash 3.2 or later, git, the usual POSIX tools and `shasum` or `sha256sum`.
-Optional: Python 3 (the panel), Docker (container readings), the T3 Code app (`runtimes/t3.md`), a browser automation tool (`scripts/browser.sh` wraps it), and at least one agent CLI.
-A tool installed outside PATH (such as `~/.t3/bin`) is found anyway; setup prints the line for your shell profile and never edits it.
+In that same thread, describe your first task or paste a ticket.
+Ask “What is running?” to see the board.
 
 ## How the work flows
 
 ```mermaid
 flowchart TD
-  you([You]) -->|a request, a ticket, an answer| C[Coordinator · main thread<br/>records, routes, launches, reports]
-  C -->|one per task, a child thread| S[Sub-coordinator<br/>judges the effort, plans, launches]
-  C -->|one action, no decision| F[Fast worker]
-  S -->|its own thread, in repository A| W1[Worker]
-  S -->|its own thread, in repository B| W2[Worker]
+  you([You]) -->|request or decision| C[Coordinator]
+  C -->|one per task| S[Sub-coordinator]
+  C -->|one specified action| F[Fast worker]
+  S -->|repository A| W1[Worker]
+  S -->|repository B| W2[Worker]
   S --> R[Reviewer]
-  W1 & W2 & R -.->|handoff file + wake| S
-  S -.->|handoff, with what needs you| C
+  W1 & W2 & R -.->|handoff| S
+  S -.->|handoff| C
   F -.->|handoff| C
-  C -->|one line per task| you
+  C -->|status or decision needed| you
 ```
 
-- **Coordinator**: the only thread you talk to. It finds the task your message belongs to, appends the message exactly as written, starts or messages one agent, answers with a receipt of at most three lines and is free again. It never writes product code; a hook (`scripts/guard.sh`) tells it when it tries.
-- **Sub-coordinator**: one per task, reused for every later message of that task. In T3 Code it is a child thread under the coordinator. It reads the ticket, judges the effort, writes the questions for gate one, launches workers and collects their results.
-- **Worker**: an agent in its own thread and its own worktree inside one repository, doing one part of the work. A **reviewer** is a worker that only reviews. A **fast worker** is one the coordinator starts directly for a single, fully specified action (a push, finding a link).
-- At most three levels: coordinator, sub-coordinator, worker.
+The coordinator is the thread you talk to.
+It records your request and sends it unchanged to a sub-coordinator, who scopes the task, selects workers, and collects their results.
+A fast worker handles a fully specified action such as fetching a link.
+Each worker writes a handoff to the task record, which wakes the receiving thread.
 
-Every result comes back as a **handoff**, a file in the task's record.
-Writing it wakes whoever reads it, so nobody polls and nothing is scheduled to check on an agent.
-A worker closes (settles) its own thread after its final handoff, so finished work leaves the sidebar.
+1. **Before complex work starts**, the sub-coordinator asks you to agree to its proposal.
+2. **Before the result goes public**, you review a demo or a running version of the work.
 
-### The two gates
-
-1. **Before work starts**, for a complex task: the sub-coordinator's proposal lists the open decisions with a recommendation each, and nothing that builds is launched until you answer.
-2. **Before anything goes public**: you see the result (a realistic demo, or the running flow). Until then there is no announcement and no reviewer on a merge request.
-
-Everything between the gates runs without asking you.
-Saying "do not merge", in any wording, puts a hold on the task that every merge step checks.
-
-### Talking to it
-
-Write only in the main thread, titled `Coordinator · main thread` and pinned in T3 Code.
-If you type into a sub-coordinator's or a worker's thread anyway, its reply opens with a line saying so and a link back to the main thread; a message about another task is passed to that task.
-Answers to a gate go to the main thread too; the panel's "Open the conversation" button takes you there.
-
-## The panel
-
-`scripts/panel.sh start` serves the board as a page on this machine and prints its address with a key; `panel.sh url` prints it again, `panel.sh stop` ends it.
-
-- On the left, open tasks grouped by what they ask of you: your decisions (oldest first), running, other, still for 7 days or more, closed.
-- On the right, the chosen task: what you need to decide, a stage stepper, its tree of agents (each with a link to its thread), the last ledger steps and the task's own actions.
-- In the top bar, the machine's readings; registered services show as cards with their loops.
-
-Buttons run only a fixed list of actions (`config/panel-actions.tsv`); one marked "asks first" names its command and waits for your yes.
-The page speaks English; `PANEL_LANG=pt-BR` (or `auto`) in `config/panel.conf` of the data root switches it, and a new language is one more file in `panel/locales/`.
-It listens on `127.0.0.1` only, with a fresh key per start, refuses requests from any other site, logs every press in `.private/panel/log`, and exits on its own after `PANEL_IDLE_MIN` idle minutes (`config/panel.conf`).
-Without Python 3, `scripts/status.sh` prints the same board as text.
-
-## Where things live
-
-| Path | What | Tracked |
-|---|---|---|
-| `AGENTS.md` | The rules every agent follows on every turn (`CLAUDE.md` imports it) | yes |
-| `playbooks/` | The steps for each moment: intake, align, build, status, cleanup, setup | yes |
-| `roles/` | The context each kind of agent is briefed with | yes |
-| `runtimes/` | Which tool does each job in T3 Code and in a plain terminal | yes |
-| `scripts/`, `tests/` | Every rule a script can check, and its tests | yes |
-| `config/` | Defaults and `*.example.*` tables | yes |
-| `docs/` | The design, what T3 Code offers, the trial records | yes |
-| `.private/tasks/<scope>/<task>/` | One task: the request, state, agents, ledger, briefs, handoffs | never |
-| `.private/config/` | Your routing, providers, scopes, models and other local tables | never |
-| `.private/` (rest) | The board, the inbox, service bindings, the private term list | never |
-| data root | Once `scripts/data-root.sh` moves it out of the folder: everything above except the tasks of scopes open to personal accounts; `.private/data-root` names it | never |
-
-The repository is public, so tracked files use placeholders (`<company-repo>`, `ABC-123`, `acme`, `example.invalid`).
-`scripts/public-check.sh` runs in the `pre-commit` and `pre-push` hooks and refuses a private term, a home path, your user or host name, an email address, a chat-system id, a real ticket key, an internal-looking host, a secret or binary content, in file contents, file names and commit messages.
-A deliberate exception is the exact string in `.private/public-allow.txt`.
-
-### Backups
-
-Everything under `.private/` is lost with the machine unless it was backed up.
-`scripts/backup.sh` writes a dated, encrypted archive of it to a folder you name in `config/backup.conf` of the data root (a mounted disk, or a folder a sync client uploads); it sends nothing anywhere else, and running it on a schedule is your choice.
-Without a backup, a wiped machine restores from a clone and `scripts/setup.sh`, and tickets and merge requests remain the only record of earlier work.
-
-## Without T3 Code
-
-The records, scripts and rules are the same in every runtime; only launching, waking, reading and steering an agent change.
-`runtimes/t3.md` covers the T3 Code app; `runtimes/terminal.md` covers any other terminal: the `t3` command from outside, or each agent's own headless mode.
-Start a terminal coordinator with `COORD_ROLE=coordinator` so the guard checks that session.
+Between those gates, agents proceed on their own.
+Every merge step checks for a hold.
 
 ## Providers and models
 
-Each account of an agent program is a provider: a row in `config/providers.tsv` of the data root with its account kind (`company`, `personal` or `local`), its runtime instance id, its effort option, a headless launch template and its driver (the program).
-`scripts/providers.sh detect --write` proposes rows for what is installed, and `scripts/providers.sh import` for the runtime's own instances (two logins of one program are two rows); neither decides the account.
-`scripts/route.sh candidates` lists every provider a task may use at a path, so non-company work can spread across providers.
-A folder's scope (`config/scopes.tsv` of the data root) lists the account kinds it accepts, and `scripts/route.sh` refuses any other: a provider nobody classified counts as `personal`, so it never enters a company folder by omission.
+A provider is one account of an agent program, such as Claude Code or Codex, or a local model launcher.
+Two logins for the same program can be separate provider instances in T3 Code.
+`scripts/providers.sh detect --write` looks for installed CLIs, and `scripts/providers.sh import` registers instances from the runtime catalog.
+You classify each account as `company`, `personal`, or `local`.
 
-Models come in tiers (`config/models.tsv`, overridden by `config/models.tsv` of the data root): agents start on `default`, may take `escalated` with a reason in the ledger, and use `planning`, or any other tier, only on your explicit word.
-A tier may name a family (`latest:gpt-*-sol`) instead of a model: it follows the newest release in the runtime's catalog, with a pinned fallback.
-Recording an agent refuses a model that matches none of those, and `status.sh --live` flags a running thread whose model differs from its record.
-A local model is a provider of kind `local`; a loaded model holds memory, so treat it as a resource with an unload command.
+`scripts/route.sh candidates <task-dir> [<repo>]` lists eligible providers for the task and path.
+The sub-coordinator chooses among them and records its reasons.
+When multiple providers qualify, the [build playbook](playbooks/build.md) assigns implementation and review to different providers and can send an open design question to two for comparison.
 
-## Machine health and cleanup
+Models start at the `default` tier.
+A sub-coordinator can use `escalated` with a reason in the ledger, and other tiers require your approval.
+A model entry such as `latest:gpt-*-sol` picks the highest matching version in the imported runtime catalog and uses a pinned fallback if it finds no match.
+See [routing and models](docs/design.md#routing-and-models) for the tables and precedence rules.
 
-`scripts/health.sh` runs before every launch and refuses new work while disk, memory, containers or any resource in `config/resources.tsv` is past its limit.
-A container engine that does not answer reads `containers=unknown` within `CONTAINER_TIMEOUT_SEC` and stops no launch.
-Whoever starts something (a worktree, a browser, a server, a container) records it with `scripts/resource-add.sh`, and `scripts/sweep.sh` stops what a task recorded when the task ends; `sweep.sh --orphans` lists what no open task claims, without stopping it.
-`scripts/reap.sh` is the one periodic job, for browsers nobody owns and old temporary files: `--dry-run` shows what it would do, and `reap.sh install` adds it to the system scheduler only when you run it.
-One local environment serves demos and reviews; `scripts/slot.sh` lets one task hold it at a time.
-`scripts/verify.sh` compares the task records with the ticket tracker and the merge-request host and prints each disagreement, changing nothing.
+## Work and personal accounts
 
-## Services
+`config/scopes.tsv` in the data root sets which account kinds each scope accepts.
+Routing checks the task and its repositories, and an unclassified provider counts as personal.
+For a company-only project, set its scope to accept only company accounts.
 
-A service is something long-running that is not a task, such as a team bot.
-Describe it in `.private/services/<name>.conf` (see `config/services.example.conf`): its scope, a status command, its verbs with a class (`auto`, or `confirm` for anything that needs your word) and optional labels per language, the threads and folders that belong to it, and its own panel's address.
-`scripts/service.sh status --all` shows every service on the board, `scripts/service.sh run <name> <verb>` runs a verb, and cleanup never touches what a service protects.
+| `ACCOUNT_BOUNDARY` mode | Where agents can start |
+|---|---|
+| `strict` (default) | A start also respects restrictions from task records reachable alongside the requested folder. |
+| `light` | Eligible folders alongside restricted records can host agents, while the records and shared data root stay restricted. |
 
-## The guard
+Set the mode in the data root's `config/boundary.conf`.
+If company records in the default data root block a personal provider from starting in the coordinator's checkout, you can move the data root outside the checkout with `scripts/data-root.sh`.
+Follow the [setup guide](playbooks/setup.md#2-ask-once) for the dry run and move.
 
-`scripts/guard.sh` is a hook (wired for Claude Code in `.claude/settings.json`) that checks every tool call of the coordinator's own session and of no other: the thread recorded by `guard.sh claim`, or a terminal started with `COORD_ROLE=coordinator`.
-It allows the coordinator's own scripts, read-only shell commands on its folder and the runtime's launch, send and read tools, and flags anything else.
-`GUARD_MODE` in `config/guard.conf` is `warn` (shipped: the call goes through with a note naming the rule), `block` or `off`.
-Lifting a hold or running a confirmed service verb always gets one reminder line: only with your explicit word, in this conversation.
-Every note is appended to `.private/guard.log` without the tool's input; `guard.sh replay` re-judges saved inputs to tune the list.
+### What goes into a brief
+
+A personal provider can receive a request that names a company or describes work status.
+A side job on a company task receives only its own question, with company code, secrets, and the task record kept out of the assignment.
+For briefs sent to personal or local providers, `scripts/secret-scan.sh` scans the whole brief for credentials, including request history.
+The brief check also scans added context and questions for private terms, ticket keys, and company hosts.
+When a brief fails the scan during dispatch, the coordinator tries the next eligible provider and stops if none can accept it.
+
+### Shell account contexts
+
+Optional [shell account contexts](playbooks/setup.md#shell-account-contexts) select tokens and CLI configuration by account and working directory.
+They require zsh and use the data root's `config/contexts.tsv`, `config/company-roots.txt`, and `config/agent-env-unset.conf`.
+
+| Agent and folder | Configured shell access |
+|---|---|
+| Company account in a company folder | Company exports and company CLI profiles, such as GitLab, Google Workspace, and Jira. |
+| Personal or local account | Personal CLI profiles where configured, with company context exports and profiles excluded. |
+
+Use `scripts/contexts.sh hook` to generate the shell hook and set `COORD_ACCOUNT_KIND` on each [T3 provider instance](runtimes/t3.md).
+Terminal launches use `scripts/agent-env.sh` to set the account kind, filter the environment, and supply empty CLI config folders to non-company agents where no profile applies.
+For T3 launches, move company CLI sessions out of the tools' default folders as part of setup.
+`scripts/verify.sh --contexts` checks shell behavior and, when given a Codex home, scans its shell snapshots.
+The [cutover guide](playbooks/setup.md#cutover-on-a-machine-already-in-use) covers moving existing exports and CLI sessions and verifying the accounts in fresh sessions.
+
+## Local board and maintenance
+
+| Command | Purpose |
+|---|---|
+| `scripts/status.sh` | Show tasks, pending decisions, and agents in the terminal. |
+| `scripts/panel.sh start` | Start a localhost board with task details, agent links, resource readings, and controls for registered services. |
+| `scripts/panel.sh stop` | Stop the local board. |
+| `scripts/sweep.sh --orphans` | List resources that no open task claims. |
+
+The board prints a keyed URL at startup and exits after its configured idle timeout.
+See [visibility](docs/design.md#visibility) for panel controls and language settings.
+
+`scripts/health.sh` checks disk, memory, containers, and configured resources before a launch.
+A container engine that does not answer reads `containers=unknown` and stops no launch.
+Agents record what they start and clean up task resources before handoff.
+See the design for [resource cleanup](docs/design.md#machine-health-and-resources), [registered services](docs/design.md#services), and the [coordinator guard](docs/design.md#security).
+
+## Where things live
+
+| Path | Contents |
+|---|---|
+| [`AGENTS.md`](AGENTS.md) | The rules each coordinator session follows. |
+| [`playbooks/`](playbooks/) and [`roles/`](roles/) | Instructions for each stage and agent role. |
+| [`runtimes/`](runtimes/) | How to launch and steer agents in T3 Code or a terminal. |
+| [`config/`](config/) | Tracked defaults and configuration examples. |
+| `.private/` | Untracked task records, local configuration, and the board by default. |
+| `.private/data-root` | Pointer to the new data root after a move, with eligible personal task records still under `.private/tasks/`. |
+
+Git hooks run `scripts/public-check.sh` before commits and pushes to catch patterns and listed private terms.
+Everything under `.private/` is lost if you wipe the machine without a backup, along with any data root you moved elsewhere on that machine.
+See [publishing and restoring](docs/design.md#publishing-and-restoring) for the check and encrypted backups.
 
 ## Limits
 
-- The public check is pattern matching plus your term list: it catches the usual shapes of a leak, not every one. Read a diff before you publish it.
-- The account boundary depends on the account kinds you declare; the scripts cannot verify whose account a provider is signed in with, and an agent started outside the scripts is bound only by the written rule.
-- `runtimes/terminal.md` has not been exercised end to end in every agent; flags not copied from a tool's own help are marked.
-- The guard exists only where the agent runtime calls hooks.
-- The scripts run on macOS and Linux; Windows is not supported.
+- The brief scan relies on credential shapes and listed terms. Customer email addresses and sensitive prose can pass.
+- Routing trusts the account kinds you declare. Agents still have their operating-system user's file permissions, and CLI redirects do not isolate credentials kept in a keychain.
+- The coordinator guard requires runtime hook support, and terminal launchers vary by agent program.
 
 ## License
 
-MIT, see `LICENSE`.
+[MIT](LICENSE).
