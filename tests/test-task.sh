@@ -1,7 +1,10 @@
 . "$(dirname "$0")/lib.sh"; mktask; S="$ROOT/scripts"; . "$S/lib.sh"
-D=$($S/task-new.sh company ACME-12345 short-link "Short link API")
+D=$(umask 022; $S/task-new.sh company ACME-12345 short-link "Short link API")
 eq "path" "$COORD_DATA/tasks/company/ACME-12345-short-link" "$D"
 ok "request.md exists" test -f "$D/request.md"
+eq "task folders are owner-only" drwx------ "$(ls -ld "$D" | cut -c1-10)"
+eq "request records are owner-only" -rw------- "$(ls -ld "$D/request.md" | cut -c1-10)"
+ok "Claude local settings are ignored" git -C "$S/.." check-ignore --no-index -q .claude/settings.local.json
 eq "stage" "stage: intake" "$(grep '^stage:' "$D/task.md")"
 fails 1 "duplicate refused" $S/task-new.sh company ACME-12345 short-link "x"
 fails 2 "bad slug" $S/task-new.sh company ACME-1 "a b" "x"

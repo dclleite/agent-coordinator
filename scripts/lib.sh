@@ -1,4 +1,5 @@
 # Sourced by every script. COORD_ROOT overrides the root (tests use it).
+umask 077
 SCRIPTS=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 if [ -n "${COORD_ROOT:-}" ]; then ROOT=$COORD_ROOT; else ROOT=$(cd "$SCRIPTS/.." && pwd -P); fi
 die() { local code=$1; shift; echo "$*" >&2; exit "$code"; }
