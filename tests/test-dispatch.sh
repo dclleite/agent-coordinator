@@ -191,3 +191,49 @@ fails 1 "no credential reaches a personal-only task" sh -c '"$1"/dispatch.sh new
 ok "nothing left of it" test ! -e "$COORD_DATA/tasks/personal/fb5"
 fails 1 "no other candidate: refused, nothing created" sh -c '"$1"/dispatch.sh new personal - fb3 "F3" --context "$2" < "$3"' _ "$S" "$T/pasted" "$T/req"
 ok "nothing left of it" test ! -e "$COORD_DATA/tasks/personal/fb3"
+
+# Nothing is stopped or recorded before the replacement brief is ready; a brief refused once the message is
+# recorded names its number, for a retry that neither duplicates it nor changes provider in silence.
+mktask; cp -R "$S/../roles" "$S" "$FIX/"; S2=$FIX/scripts
+printf 'claude\tcompany\tclaudeAgent\t-\t-\t-\ncodex\tpersonal\tcodex\t-\t-\t-\n' > "$COORD_DATA/config/providers.tsv"
+printf 'Widgetsecret\n' > "$COORD_DATA/sensitive-terms.txt"
+out=$(printf 'r1\n' | $S2/dispatch.sh new personal - race "Race" 2>/dev/null); R=$(val task_dir "$out")
+$S2/dispatch.sh launched "$R" thr_codex >/dev/null
+n=$(grep -c '^<!-- msg ' "$R/request.md")
+out=$(printf 'x\n' | $S2/dispatch.sh add "$R" --to BAD --context "$T/pasted" 2>/dev/null); code=$?
+eq "a bad addressee beside a refused context is refused first" 2 "$code"
+eq "no thread is named to stop" "" "$(val stop_thread "$out")"
+eq "the sub-coordinator is still running" running "$(awk -F'\t' '$8=="thr_codex" {print $11}' "$R/agents.tsv")"
+eq "no message is recorded" "$n" "$(grep -c '^<!-- msg ' "$R/request.md")"
+fails 1 "no stop in the ledger" grep -q 'stopped, a new one is prepared' "$R/ledger.md"
+# Another writer adds a question between the check and the build: the build is refused after the append.
+out=$(printf 'r2\n' | $S2/dispatch.sh new personal - race2 "Race 2" 2>/dev/null); R2=$(val task_dir "$out")
+mv "$S2/model.sh" "$S2/model.real.sh"
+# dispatch.sh's own model lookup, the step between the check and the append, runs $T/inject once when it exists.
+printf '#!/bin/bash\ncase "$(ps -o command= -p $PPID)" in *dispatch.sh*) if [ -f "%s/inject" ]; then mv "%s/inject" "%s/injected"; bash "%s/injected"; fi ;; esac\nexec "%s/model.real.sh" "$@"\n' \
+  "$T" "$T" "$T" "$T" "$S2" > "$S2/model.sh"; chmod +x "$S2/model.sh"
+n=$(grep -c '^<!-- msg ' "$R2/request.md")
+printf 'printf "aside\\n" | "%s/request-add.sh" "%s" --question "About widgetsecret?" >/dev/null\n' "$S2" "$R2" > "$T/inject"
+out=$(printf 'r2 more\n' | $S2/dispatch.sh add "$R2" 2>"$T/race-err"); code=$?
+eq "the refused build fails" 1 "$code"
+eq "the recorded message number is returned" "$((n + 2))" "$(val recorded_msg "$out")"
+ok "and named for a retry" grep -q -- "--recorded $((n + 2))" "$T/race-err"
+eq "nothing is prepared" "" "$(val brief "$out")"
+out=$($S2/dispatch.sh add "$R2" --recorded "$((n + 2))" < /dev/null 2>"$T/race-err")
+eq "the retry adds no second copy" "$((n + 2))" "$(grep -c '^<!-- msg ' "$R2/request.md")"
+eq "the retry's provider change is said" "claude" "$(val provider "$out")"
+ok "on stderr" grep -q 'brief refused for codex, using claude' "$T/race-err"
+ok "and in the ledger" grep -q $'\tdecision\tbrief refused for codex, using claude' "$R2/ledger.md"
+ok "the retry's brief verifies" $S2/brief-check.sh "$R2" "$(val brief "$out")"
+# The replacement for a sub-coordinator is refused at the build: the old one is not stopped.
+cp "$COORD_DATA/config/scopes.tsv" "$T/scopes"
+printf 'printf "personal\\tpersonal\\n" > "%s"\n' "$COORD_DATA/config/scopes.tsv" > "$T/inject"
+n=$(grep -c '^<!-- msg ' "$R/request.md")
+out=$(printf 'r1 more\n' | $S2/dispatch.sh add "$R" --context "$T/pasted" 2>/dev/null); code=$?
+eq "the replacement's refused build fails" "1 $((n + 1))" "$code $(val recorded_msg "$out")"
+eq "the old sub-coordinator is not named to stop" "" "$(val stop_thread "$out")"
+eq "and still runs" running "$(awk -F'\t' '$8=="thr_codex" {print $11}' "$R/agents.tsv")"
+cp "$T/scopes" "$COORD_DATA/config/scopes.tsv"
+out=$($S2/dispatch.sh add "$R" --recorded "$((n + 1))" --context "$T/pasted" < /dev/null 2>/dev/null)
+eq "the retry replaces it and only then stops it" "claude thr_codex stopped" \
+  "$(val provider "$out") $(val stop_thread "$out") $(awk -F'\t' '$8=="thr_codex" {print $11}' "$R/agents.tsv")"

@@ -129,14 +129,15 @@ select_brief() {
   die 1 "brief refused for $first and no other eligible provider accepted it"
 }
 
-# prepare <task-dir> <role> <provider> <model> <effort> <send_to> <context-file>: builds, checks and stores the brief.
+# prepare <task-dir> <role> <provider> <model> <effort> <send_to> <context-file>: builds, checks and stores the brief;
+# status 1, and nothing stored, when the brief is refused.
 prepare() {
   local dir=$1 role=$2 provider=$3 model=$4 effort=$5 send=$6 ctx=$7 name nn brief title msg
   name=$(name_of "$dir")
   nn=$(claim_brief "$dir")
   if [ "$role" = sub-coordinator ]; then brief=$dir/briefs/$nn-sub-coordinator.md; else brief=$dir/briefs/$nn-fast-worker.md; fi
-  "$SCRIPTS/brief-build.sh" --for "$provider" "$dir" "$ctx" > "$brief" || { rm -f "$brief"; die 1 "brief not built"; }
-  "$SCRIPTS/brief-check.sh" "$dir" "$brief" || { rm -f "$brief"; die 1 "brief does not verify: nothing to send"; }
+  "$SCRIPTS/brief-build.sh" --for "$provider" "$dir" "$ctx" > "$brief" || { rm -f "$brief"; echo "brief not built" >&2; return 1; }
+  "$SCRIPTS/brief-check.sh" "$dir" "$brief" || { rm -f "$brief"; echo "brief does not verify: nothing to send" >&2; return 1; }
   # Never the folder's name: "<task> · sub-coordinator · coordinator" read as the coordinator's own thread.
   title="$name · $role · brief $nn"
   msg="Your brief is the file $brief. Read it whole before anything else, run $ROOT/scripts/brief-check.sh $dir $brief and stop if it fails, then do what it says."
@@ -262,7 +263,7 @@ case "$cmd" in
       by=""; [ "$said" = 0 ] || by=", on the developer's word"
       "$SCRIPTS/ledger.sh" "$NEWDIR" escalation "$tier$by: $(head -1 "$ctx")" || exit $?
     fi
-    prepare "$NEWDIR" "$role" "$provider" "$MODEL" "$EFFORT" "" "$BRIEF_CONTEXT"
+    prepare "$NEWDIR" "$role" "$provider" "$MODEL" "$EFFORT" "" "$BRIEF_CONTEXT" || die 1 "nothing prepared"
     stop_refused "$NEWDIR"
     COMPLETE=1 ;;
   add)
@@ -279,6 +280,7 @@ case "$cmd" in
       esac
     done
     [ -z "$ctx" ] || [ -f "$ctx" ] || die 2 "context file not found: $ctx"
+    [ -z "$to" ] || [[ "$to" =~ ^[a-z0-9-]+$ ]] || die 2 "addressee must be lowercase letters, digits and dashes"
     # A message another agent already appended (one typed into the wrong thread): a second append would duplicate it.
     if [ -n "$recorded" ]; then
       [ -z "$to$question" ] || die 2 "--recorded takes no --to or --question: the message is already recorded"
@@ -289,28 +291,39 @@ case "$cmd" in
     fi
     healthy
     sub_row "$dir"
+    # Nothing is stopped or recorded until the replacement brief is built: a refusal leaves the task as it was,
+    # or, once the message is recorded, names its number for a retry with --recorded.
+    stop="" send=""
     # The sub-coordinator runs in the coordinator's folder: records made since its launch may refuse its account.
     if [ -n "$SUB_THREAD" ] && ! { "$SCRIPTS/route.sh" check "$SUB_PROVIDER" "$ROOT" &&
         "$SCRIPTS/route.sh" check-task "$SUB_PROVIDER" "$dir"; } >/dev/null 2>&1; then
-      stop_sub "$dir" "may no longer run in $ROOT"
+      stop="may no longer run in $ROOT"
     fi
-    if [ -n "$SUB_THREAD" ]; then
+    if [ -n "$SUB_THREAD" ] && [ -z "$stop" ]; then
       provider=$SUB_PROVIDER
     else
       provider=$(pick_provider "$dir") || exit 1
     fi
     select_brief "$dir" sub-coordinator "$provider" "" "$ctx" "$question" "$to"
-    if [ -n "$SUB_THREAD" ] && [ "$provider" = "$SUB_PROVIDER" ]; then
-      MODEL=$SUB_MODEL EFFORT=$SUB_EFFORT
+    if [ -n "$SUB_THREAD" ] && [ -z "$stop" ] && [ "$provider" = "$SUB_PROVIDER" ]; then
+      MODEL=$SUB_MODEL EFFORT=$SUB_EFFORT send=$SUB_THREAD
     else
       model_of "$provider" default
-      [ -z "$SUB_THREAD" ] || stop_sub "$dir" "could not receive the new brief"
+      [ -z "$SUB_THREAD" ] || [ -n "$stop" ] || stop="could not receive the new brief"
     fi
-    set -- "$dir"
-    [ -z "$to" ] || set -- "$@" --to "$to"
-    [ -z "$question" ] || set -- "$@" --question "$question"
-    [ -n "$recorded" ] || "$SCRIPTS/request-add.sh" "$@" < "$MSG" >/dev/null || exit $?
-    prepare "$dir" sub-coordinator "$provider" "$MODEL" "$EFFORT" "$SUB_THREAD" "$BRIEF_CONTEXT"
+    n=$recorded
+    if [ -z "$recorded" ]; then
+      set -- "$dir"
+      [ -z "$to" ] || set -- "$@" --to "$to"
+      [ -z "$question" ] || set -- "$@" --question "$question"
+      n=$("$SCRIPTS/request-add.sh" "$@" < "$MSG") || exit $?
+    fi
+    if ! prepare "$dir" sub-coordinator "$provider" "$MODEL" "$EFFORT" "$send" "$BRIEF_CONTEXT"; then
+      # The request changed between the check and the build (another writer): the message stays recorded once.
+      echo "recorded_msg=$n"
+      die 1 "msg $n is recorded but its brief was refused: retry with dispatch.sh add $dir --recorded $n"
+    fi
+    [ -z "$stop" ] || stop_sub "$dir" "$stop"
     COMPLETE=1 ;;
   launched)
     [ $# -eq 2 ] && [ -n "$2" ] || die 2 "$usage"
