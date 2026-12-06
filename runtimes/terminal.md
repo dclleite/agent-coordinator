@@ -19,7 +19,7 @@ Trial A11 ran the `t3` command and a headless `claude -p` launch end to end (`do
 `dispatch.sh launch` starts only what `dispatch.sh` prepared: a sub-coordinator or a fast worker.
 A sub-coordinator starts each worker by hand from the same `launch` template with the worker's worktree as `{dir}`. Run the filled template with `scripts/agent-env.sh <provider> -- bash -c '<filled launch template>'`, in the background as its own process group (`set -m`, so `live.sh` and the sweep see it), with output under `<task-dir>/runs/`. Record it with `agent-add.sh` (thread `pid:<n>`) and `resource-add.sh <task-dir> agent-runs <n>`, then run `scripts/live.sh --mark <task-dir> pid:<n>` right after the start, or `live.sh` reads it as ended and the sweep never stops it.
 
-For a non-company provider, `agent-env.sh` removes the variables listed in `config/agent-env-unset.conf` of the data root and points `GLAB_CONFIG_DIR` and `ACLI_CONFIG_DIR` to fresh empty folders for the run. Setup installs the example with no listed variables.
+For a non-company provider, `agent-env.sh` removes the variables listed in `config/agent-env-unset.conf` of the data root and points `GLAB_CONFIG_DIR`, `ACLI_CONFIG_DIR` and every config-folder variable of `config/contexts.tsv` to fresh empty folders for the run, under `COORD_EMPTY_CONFIG_DIR`. With shell contexts, the hook replaces them with the context's folders where an eligible context applies and gives the empty ones back everywhere else, so a personal agent in a company folder never reaches a CLI's default folder. Setup installs the example with no listed variables.
 
 ## A sub-coordinator the developer can type into
 

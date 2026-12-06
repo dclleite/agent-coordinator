@@ -6,7 +6,7 @@ set -u
 provider=$1; shift 2
 account_kind=$(kind_of "$provider")
 launch=("$@")
-context_unset=()
+context_unset=() empty_names=(GLAB_CONFIG_DIR ACLI_CONFIG_DIR)
 . "$SCRIPTS/context-config.sh"
 if [ -e "$CONTEXTS" ] || [ -L "$CONTEXTS" ]; then
   context_config
@@ -16,7 +16,7 @@ if [ -e "$CONTEXTS" ] || [ -L "$CONTEXTS" ]; then
   launch=(zsh -c 'exec "$@"' coord-agent "$@")
   for dirs in "${CONTEXT_DIRS[@]}"; do
     while IFS= read -r entry; do
-      [ -z "$entry" ] || context_unset+=(-u "${entry%%=*}")
+      [ -z "$entry" ] || context_unset+=(-u "${entry%%=*}") empty_names+=("${entry%%=*}")
     done <<< "$dirs"
   done
 fi
@@ -43,6 +43,10 @@ trap 'rm -rf -- "$config_dir"' EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
-mkdir "$config_dir/glab" "$config_dir/acli" || die 2 "cannot create private CLI configuration directories"
+# One empty folder per CLI selector; the context hook gives them back where no eligible context applies.
+for name in "${empty_names[@]}"; do
+  [ -d "$config_dir/$name" ] || mkdir "$config_dir/$name" || die 2 "cannot create private CLI configuration directories"
+done
 umask "$CALLER_UMASK"
-env "${unset_args[@]}" COORD_ACCOUNT_KIND="$account_kind" GLAB_CONFIG_DIR="$config_dir/glab" ACLI_CONFIG_DIR="$config_dir/acli" "${launch[@]}"
+env "${unset_args[@]}" COORD_ACCOUNT_KIND="$account_kind" COORD_EMPTY_CONFIG_DIR="$config_dir" \
+  GLAB_CONFIG_DIR="$config_dir/GLAB_CONFIG_DIR" ACLI_CONFIG_DIR="$config_dir/ACLI_CONFIG_DIR" "${launch[@]}"

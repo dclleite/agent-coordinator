@@ -60,7 +60,7 @@ context_config() {
 context_variable() {
   [[ "$1" =~ ^[A-Z_][A-Z_0-9]*$ ]] || return 1
   # REPLY, MATCH, MBEGIN and MEND are locals of the hook: a value there would be lost.
-  case "$1" in COORD_ACCOUNT_KIND|HOME|PWD|OLDPWD|PATH|FPATH|ZDOTDIR|IFS|REPLY|MATCH|MBEGIN|MEND) return 1 ;; esac
+  case "$1" in COORD_ACCOUNT_KIND|HOME|PWD|OLDPWD|PATH|FPATH|ZDOTDIR|IFS|REPLY|MATCH|MBEGIN|MEND|COORD_EMPTY_CONFIG_DIR) return 1 ;; esac
 }
 
 # company-roots.txt: folders whose plain contents use the company context. Not worktree-roots.txt, which only

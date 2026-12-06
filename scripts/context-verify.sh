@@ -58,7 +58,7 @@ verify_contexts() {
 
 verify_startup() {
   local label=$1 directory=$2 expected=$3 out arg name found=0; shift 3
-  out=$(cd -P -- "$directory" && run_limited 10 env COORD_ACCOUNT_KIND=personal zsh -c '
+  out=$(cd -P -- "$directory" && run_limited 10 env -u COORD_EMPTY_CONFIG_DIR COORD_ACCOUNT_KIND=personal zsh -c '
     expected=$1; shift
     [[ ${_coord_context_active-} == "$expected" ]] || exit 2
     for entry in "$@"; do

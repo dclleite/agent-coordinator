@@ -85,6 +85,19 @@ _coord_context_env() {
   (( ! ${#extra} )) || { unset -- "${extra[@]}"; return 1; }
 }
 
+# A launched non-company agent outside any eligible context keeps the launcher's empty CLI folders,
+# never the CLI's default folder (which may hold the developer's company session).
+_coord_context_empty_dirs() {
+  local ctx entry name
+  [[ -n ${COORD_EMPTY_CONFIG_DIR-} && -v COORD_ACCOUNT_KIND && $COORD_ACCOUNT_KIND != company ]] || return 0
+  for ctx in ${(k)_coord_context_dirs}; do
+    for entry in "${(@f)_coord_context_dirs[$ctx]}"; do
+      name=${entry%%=*}
+      [[ -z $name || ! -d $COORD_EMPTY_CONFIG_DIR/$name ]] || typeset -gx -- "$name=$COORD_EMPTY_CONFIG_DIR/$name"
+    done
+  done
+}
+
 _coord_context_update() {
   emulate -L zsh
   local REPLY selected kind entry
@@ -98,10 +111,11 @@ _coord_context_update() {
   [[ $selected != $_coord_context_active ]] || return 0
   if (( ${#_coord_context_managed} )); then unset -- "${_coord_context_managed[@]}"; fi
   _coord_context_active=-
-  [[ $selected != - ]] || return 0
+  [[ $selected != - ]] || { _coord_context_empty_dirs; return 0; }
   if [[ ${_coord_context_file[$selected]} != - ]]; then
     if ! _coord_context_env "${_coord_context_file[$selected]}" "${_coord_context_names[$selected]}"; then
       if (( ${#_coord_context_managed} )); then unset -- "${_coord_context_managed[@]}"; fi
+      _coord_context_empty_dirs
       return 0
     fi
   fi

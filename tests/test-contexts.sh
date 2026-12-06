@@ -82,7 +82,17 @@ launch() {
 }
 eq 'the company terminal launcher activates company credentials before Bash' "company|company test value|$T/company gws" "$(launch "$CO" claude)"
 eq 'the personal terminal launcher applies personal config before Bash' "personal|unset|$T/personal gws" "$(launch "$PE" codex)"
-eq 'the personal terminal launcher clears a company CLI selector before Bash' 'personal|unset|unset' "$(launch "$CO" codex)"
+out=$(launch "$CO" codex)
+eq 'the personal terminal launcher clears company values before Bash' 'personal|unset' "${out%|*}"
+case "${out##*|}" in */GOOGLE_WORKSPACE_CLI_CONFIG_DIR) PASS=$((PASS+1)) ;; *) FAIL=$((FAIL+1)); echo "FAIL: a personal launch in a company folder keeps the launcher's empty folder (${out##*|})" ;; esac
+glab_at() { ZDOTDIR="$XD" AGENT_DIR="$1" GLAB_CONFIG_DIR="$T/company glab" "$S/agent-env.sh" "$2" -- \
+  bash -c 'd=${GLAB_CONFIG_DIR-unset}; [ -d "$d" ] && [ -z "$(ls -A "$d")" ] && echo "empty ${d##*/}" || echo "$d"'; }
+eq 'a personal launch in a company folder: glab sees an empty folder' 'empty GLAB_CONFIG_DIR' "$(glab_at "$CO" codex)"
+eq 'a personal launch in a personal folder: the personal glab folder' "$T/personal glab" "$(glab_at "$PE" codex)"
+eq 'a personal agent that moves to a company folder gets the empty folder back' 'empty GLAB_CONFIG_DIR' \
+  "$(ZDOTDIR="$XD" AGENT_DIR="$PE" "$S/agent-env.sh" codex -- zsh -c 'cd "$1"; d=$GLAB_CONFIG_DIR; [ -d "$d" ] && echo "empty ${d##*/}"' _ "$CO")"
+eq 'a company launch in a company folder: the company glab folder' "$T/company glab" "$(glab_at "$CO" claude)"
+
 
 verify() { ZDOTDIR="$XD" "$S/verify.sh" --contexts "$CO" "$PE" "$T/codex home"; }
 ok 'verify passes on a clean startup and snapshot' verify
