@@ -73,7 +73,7 @@ coordinator/
   playbooks/           one file per moment: intake, align, build, status, cleanup, setup
   roles/               brief context: sub-coordinator, fast worker, worker, reviewer
   runtimes/            capability-to-tool map: t3, terminal
-  config/              tracked defaults and examples: models, health, resources, guard, panel, routing, providers, scopes, services
+  config/              tracked defaults and examples: models, health, resources, guard, panel, routing, providers, scopes, boundary, services
   scripts/  tests/     the checkable rules and their tests
   panel/               the panel's static page
   hooks/               pre-commit and pre-push: the public check
@@ -101,15 +101,19 @@ Long waits belong to the agent that owns them: a sub-coordinator owns the wait o
 ## Routing and models
 
 `route.sh candidates <task-dir> [<repo>]` lists every provider that may run an agent of the task there: it passes the boundary for the path and the task, something can start it, and it has a model.
-`route.sh pick` is the default among them: the one routed to the repository when the boundary allows it, else the one routed to the task's scope, else the first provider the scope accepts. `dispatch.sh` uses it for the sub-coordinator.
+`route.sh pick` prefers the provider routed to the requested repository, then the one routed to the task's scope, then the first allowed provider in the table. In `light` mode the `*` row takes priority among routes to the same task scope. `dispatch.sh` uses `pick` for the sub-coordinator.
 A sub-coordinator chooses its workers among the candidates: with more than one, the builder and the reviewer run on different providers, and an open design question may go to two providers to compare; each choice is a ledger line with its reason.
 
 A provider is an account, not a program: a row of `providers.tsv` is keyed by the runtime's instance id (two logins of one program are two rows), and its `driver` column names the program.
 `providers.sh detect --write` adds the programs installed here; `providers.sh import <file>` adds the runtime's instances from a list a sub-coordinator or the setup agent writes from the runtime (`runtimes/t3.md`), and keeps it as `config/runtime.tsv` of the data root. Both add rows with account `unknown` and never change an account.
 
-The coordinator's folder (its main checkout, `.private/`, and its worktrees under the checkout) accepts only the kinds every scope with task folders in it accepts, so a personal account never reads company records there; the data root, wherever it is, is judged the same way by its own task folders.
-The data root is `.private/` until the developer moves it out with `scripts/data-root.sh move <folder>` (a dry run unless `--run`, reversed by `undo`). The move leaves in `.private/` only the pointer `data-root` and the tasks of scopes open to `personal`; the records of every other scope, the board, the messages, the logs, the tables and the term list go to the data root. With nothing of a company scope left in the folder, a personal task's sub-coordinator may be a personal account. A new task follows the same rule (`task-new.sh`), and every reader of tasks and inboxes reads both places. A folder that holds a data root (a home folder, say) accepts only what that data root's records accept.
-A worktree of the coordinator's repository outside that folder holds only tracked, public files: the routing table decides there, like any other path. Its home is `COORD_WORKTREES` in `config/worktrees.conf` of the data root (`route.sh worktree-home`).
+Set `ACCOUNT_BOUNDARY` in `config/boundary.conf` of the data root using `config/boundary.example.conf`. Both modes check the task scope, each repository listed in the task and the path where the agent runs against the routing and scope tables. A linked Git worktree also has to pass the scope of its main checkout.
+
+- `strict` (default) also limits the account kinds allowed in the coordinator's folder, a data root and folders holding a data root to those accepted by every scope with task records reachable there.
+- `light` shares the records folder across account kinds and uses the configured scopes for routing. A personal account can run a personal task from the coordinator's folder while company records are present. It can see shared records, including company task status.
+
+The data root starts in `.private/`. In `strict`, the developer can open the coordinator's folder to personal accounts by moving the data root out with `scripts/data-root.sh move <folder>` (a dry run unless `--run`, reversed by `undo`). The move is optional in `light`. It leaves the `data-root` pointer and tasks of scopes open to `personal` in `.private/` and moves the other records and configuration to the data root. `task-new.sh` follows the same placement rule and readers of tasks and inboxes read both places.
+A worktree of the coordinator's repository outside its folder and data roots, with no `.private` of its own, is intended for work on public project files. Its home is `COORD_WORKTREES` in `config/worktrees.conf` of the data root (`route.sh worktree-home`).
 
 The model and effort come from the tier (`config/models.tsv`, overridden by `config/models.tsv` of the data root). An instance with no rows of its own uses its driver's.
 A model written `latest:<glob>` follows the newest release: the highest version in the runtime's catalog (`runtime.tsv`) that the glob matches, with the row's pinned id, and a warning, when there is no catalog or no match.

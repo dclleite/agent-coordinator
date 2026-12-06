@@ -7,7 +7,18 @@ ROUTING=$DATA/config/routing.tsv
 PROVIDERS=$DATA/config/providers.tsv
 CATALOG=$DATA/config/runtime.tsv
 SCOPES=$DATA/config/scopes.tsv
+BOUNDARY_CONFIG=$DATA/config/boundary.conf
 [ -f "$ROUTING" ] || die 2 "no routing table: copy config/routing.example.tsv to $ROUTING and set your paths"
+
+BOUNDARY=strict
+if [ -f "$BOUNDARY_CONFIG" ]; then
+  setting=$(awk -F= '$1=="ACCOUNT_BOUNDARY"' "$BOUNDARY_CONFIG") || die 2 "cannot read $BOUNDARY_CONFIG"
+  case "$setting" in
+    ''|ACCOUNT_BOUNDARY=strict) ;;
+    ACCOUNT_BOUNDARY=light) BOUNDARY=light ;;
+    *) die 2 "$BOUNDARY_CONFIG: set ACCOUNT_BOUNDARY once, to strict or light" ;;
+  esac
+fi
 
 # Physical form of a path that may not exist yet: resolve the nearest existing parent.
 resolve() {
@@ -178,12 +189,26 @@ refuse_kind() { # <provider> <accepted> <where>
   has_kind "$kind" "$2" || die 1 "refused: $1 ($kind account) must not run for $3 (accepts: ${2:-nothing})"
 }
 
+# A linked worktree also carries the scope of its main checkout, wherever the worktree was placed.
+check_worktree_origin() {
+  local dir=$2 git_dirs main row scope
+  while [ ! -d "$dir" ]; do dir=$(dirname "$dir"); done
+  git_dirs=$(git -C "$dir" rev-parse --git-dir --git-common-dir 2>/dev/null) || return 0
+  [ "${git_dirs%%$'\n'*}" != "${git_dirs#*$'\n'}" ] || return 0
+  main=$(git -C "$dir" worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')
+  [ -n "$main" ] && main=$(resolve "$main") || die 1 "refused: cannot resolve the main checkout for '$2'"
+  row=$(lookup "$main"); scope=${row##*	}
+  refuse_kind "$1" "$(accepts_of "$scope")" "$main ($scope scope), the main checkout of $2"
+}
+
 check_path() {
   local real row scope acc s r n
   real=$(resolve "$2") || die 1 "refused: cannot resolve '$2'"
   row=$(lookup "$real"); scope=${row##*	}
   acc=$(accepts_of "$scope")
-  if inside "$real"; then
+  if [ "$BOUNDARY" = light ]; then
+    refuse_kind "$1" "$acc" "$real ($scope scope)"
+  elif inside "$real"; then
     while IFS= read -r r; do
       for s in $(busy_scopes "$r"); do acc=$(intersect "$acc" "$(accepts_of "$s")"); done
     done < <(roots_reaching "$real")
@@ -193,6 +218,7 @@ check_path() {
     if [ "$n" = "$acc" ]; then refuse_kind "$1" "$acc" "$real ($scope scope)"
     else refuse_kind "$1" "$n" "$real ($scope scope), which holds a data root with records of other scopes"; fi
   fi
+  check_worktree_origin "$1" "$real"
 }
 
 task_scope() {
@@ -229,8 +255,9 @@ check_task() {
     row=$(lookup "$real"); sc=${row##*	}
     acc=$(accepts_of "$sc")
     # The coordinator's folder is judged where the agent runs (check_path), so an outside worktree of it stays open.
-    in_folder "$real" || acc=$(narrow_below "$real" "$acc")
+    if [ "$BOUNDARY" = strict ] && ! in_folder "$real"; then acc=$(narrow_below "$real" "$acc"); fi
     refuse_kind "$1" "$acc" "$real ($sc scope), a repository of the task"
+    check_worktree_origin "$1" "$real"
   done < <(task_repos "$2")
 }
 
@@ -238,20 +265,23 @@ passes() { (check_path "$1" "$2") 2>/dev/null && (check_task "$1" "$3") 2>/dev/n
 
 # The default provider among the candidates: the repository's routed one, else the scope's, else the first that passes.
 pick() {
-  local dir=$1 repo=${2:-} s p real
+  local dir=$1 repo=${2:-} at=${2:-$ROOT} s p real
   s=$(task_scope "$dir") || exit $?
   if [ -n "$repo" ] && real=$(resolve "$repo"); then
     p=$(lookup "$real"); p=${p%%	*}
     if [ -n "$p" ] && passes "$p" "$repo" "$dir"; then echo "$p"; return; fi
   fi
-  p=$(routes | S=$s awk -F'\t' '$3==ENVIRON["S"] { print $2; exit }')
-  if [ -n "$p" ] && passes "$p" "$ROOT" "$dir"; then echo "$p"; return; fi
+  p=$(routes | S=$s MODE=$BOUNDARY awk -F'\t' '$3==ENVIRON["S"] {
+    if (first=="") first=$2
+    if (ENVIRON["MODE"]=="light" && $1=="*") first=$2
+  } END { print first }')
+  if [ -n "$p" ] && passes "$p" "$at" "$dir"; then echo "$p"; return; fi
   if [ -f "$PROVIDERS" ]; then
     for p in $(awk -F'\t' '$1!="" && $1!~/^#/ { print $1 }' "$PROVIDERS"); do
-      if passes "$p" "$ROOT" "$dir"; then echo "$p"; return; fi
+      if passes "$p" "$at" "$dir"; then echo "$p"; return; fi
     done
   fi
-  die 1 "no provider may run a $s task from the coordinator's folder: set account kinds in $PROVIDERS and $SCOPES"
+  die 1 "no provider may run a $s task from $at: set account kinds in $PROVIDERS and $SCOPES"
 }
 
 # usable <provider>: something can start it (a runtime instance the catalog does not mark disabled, or a launch

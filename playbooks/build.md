@@ -18,7 +18,7 @@ The order matters: each step reads what the one before produced.
 
 Two agents never share a checkout, nobody works in a repository's main checkout, and two workers never change the same files at the same time.
 The worktree is created before the launch under `<repo>/.claude/worktrees/<name>` (with the repository's own script where its instructions name one) and the worker is bound to it, or the worker creates its own and reports the path.
-A worker that changes the coordinator's own repository works under `scripts/route.sh worktree-home` instead, and that worktree path is its `<repo>` for steps 2 and 6: one under the coordinator's folder is guarded as the folder, so it refuses a personal account while company records exist.
+A worker that changes the coordinator's own repository works under `scripts/route.sh worktree-home` instead and uses that worktree path as `<repo>` for steps 2 and 6. In `strict` mode, the account check on a worktree under the coordinator's folder also covers company records reachable from that folder.
 Confirm the path with `git -C <repo> worktree list`, then `scripts/agent-set.sh <task-dir> <thread-id> worktree <path>` and `… branch <name>`. A worktree nobody recorded is invisible to cleanup. Whoever creates it also runs `scripts/resource-add.sh <task-dir> worktrees <path>`: cleanup removes only a worktree recorded as made.
 
 ## Order of work
