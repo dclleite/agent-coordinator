@@ -152,6 +152,9 @@ fails 2 "candidates usage" $R candidates
 fails 2 "worktree-home: not configured" $R worktree-home
 printf 'COORD_WORKTREES=%s/wts\n' "$X" > "$COORD_DATA/config/worktrees.conf"
 eq "worktree-home: the configured folder" "$X/wts" "$($R worktree-home)"
+future="/coord-missing-${_TMPROOT##*.}/worktrees"
+printf 'COORD_WORKTREES=%s\n' "$future" > "$COORD_DATA/config/worktrees.conf"
+eq "worktree-home: a path beneath root has a single leading slash" "$future" "$($R worktree-home)"
 printf 'COORD_WORKTREES=~/wts\n' > "$COORD_DATA/config/worktrees.conf"
 eq "worktree-home: under ~" "$X/wts" "$(HOME=$X $R worktree-home)"
 printf 'COORD_WORKTREES=%s/.claude/worktrees\n' "$FIX" > "$COORD_DATA/config/worktrees.conf"

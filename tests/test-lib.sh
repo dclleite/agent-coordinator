@@ -25,6 +25,11 @@ LK=$(mktemp -d "${TMPDIR%/}/coordlk.XXXXXX"); L=$LK/a.lock
 bash -c '. "$1"; lock_take "$2"; sleep 30' _ "$ROOT/scripts/lib.sh" "$L" & HP=$!
 i=0; until [ -s "$L/owner" ] || [ $i -ge 50 ]; do sleep 0.1; i=$((i+1)); done; ok "taken" test -d "$L"
 fails 1 "a held lock is waited for, then refused" env LOCK_WAIT_SEC=1 bash -c '. "$1"; lock_take "$2"' _ "$ROOT/scripts/lib.sh" "$L"
+fails 1 "a misleading mkdir success cannot take a held lock" env LOCK_WAIT_SEC=1 bash -c '
+  . "$1"
+  mkdir() { [ -d "$1" ] || command mkdir "$@"; }
+  lock_take "$2"
+' _ "$ROOT/scripts/lib.sh" "$L"
 lock_drop "$L"; ok "another process's lock is not dropped" test -d "$L"
 read -r tok _ < "$L/owner"; printf '%s %s %s\n' "$tok" "$(( $(date +%s) - 3600 ))" "$(proc_start "$HP")" > "$L/owner"
 fails 1 "a live holder keeps an old lock" env LOCK_WAIT_SEC=1 bash -c '. "$1"; lock_take "$2"' _ "$ROOT/scripts/lib.sh" "$L"

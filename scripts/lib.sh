@@ -185,7 +185,9 @@ _lock_stale() {
 lock_take() {
   local l=$1 i=0 max seen
   max=$(( ${LOCK_WAIT_SEC:-30} * 10 ))
-  until mkdir "$l" 2>/dev/null; do
+  # mkdir alone is not the claim: uutils mkdir (Ubuntu 26.04) can report success to two racing callers.
+  # The owner file, created with noclobber, is: only one writer creates it.
+  until mkdir "$l" 2>/dev/null && ( set -C; printf '%s %s %s\n' "$_LOCK_ME" "$(date +%s)" "$(proc_start $$)" > "$l/owner" ) 2>/dev/null; do
     if [ -d "$l" ] && _lock_stale "$l"; then
       # Read the owner again just before removing, so a lock another waiter has just taken over is kept.
       seen=$(_lock_owner "$l")
@@ -194,7 +196,6 @@ lock_take() {
     i=$((i + 1)); [ "$i" -lt "$max" ] || die 1 "busy: $l is held by another writer"
     sleep 0.1
   done
-  printf '%s %s %s\n' "$_LOCK_ME" "$(date +%s)" "$(proc_start $$)" > "$l/owner"
 }
 lock_drop() { [ -d "$1" ] && [ "$(_lock_owner "$1")" = "$_LOCK_ME" ] && rm -rf "$1"; return 0; }
 

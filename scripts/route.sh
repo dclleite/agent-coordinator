@@ -28,7 +28,10 @@ resolve() {
     rest="/$(basename "$p")$rest"; p=$(dirname "$p")
   done
   case "$rest/" in */../*|*/./*) return 1 ;; esac
-  echo "$(physical "$p")$rest"
+  p=$(physical "$p")
+  # Walked up to the root, which physical prints as "/": joined as is, the path would start with "//".
+  [ -z "$rest" ] || p=${p%/}
+  echo "$p$rest"
 }
 
 # The routing rows, each path in the physical form an input path gets. A row that cannot be trusted
