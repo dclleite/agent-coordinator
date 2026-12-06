@@ -1,10 +1,19 @@
 # Sourced after lib.sh. Context tables contain paths and names only.
 CONTEXTS=$DATA/config/contexts.tsv
 # One env-file line: export NAME=value, the value plain, quoted, or $NAME/${NAME} only. Lines holding a backslash,
-# a backtick or a CR are refused before this, so nothing runs a command or sets a second name on eval.
+# a backtick or a CR are refused before this. The hook decodes the value as data; it never evaluates the line.
 _v='[$][A-Za-z_][A-Za-z_0-9]*|[$][{][A-Za-z_][A-Za-z_0-9]*[}]'
-CONTEXT_ENV_LINE="^[[:blank:]]*export[[:blank:]]+([A-Z_][A-Z_0-9]*)=('[^']*'|\"([^\"\$]|$_v)*\"|[A-Za-z0-9_./:@%+,=~-]|$_v)*[[:blank:]]*\$"
+CONTEXT_ENV_LINE="^[[:blank:]]*export[[:blank:]]+([A-Z_][A-Z_0-9]*)=('[^']*'|\"([^\"\$]|$_v)*\"|[A-Za-z0-9_./:@%+,=-]|$_v)*[[:blank:]]*\$"
 unset _v
+# Names zsh sets, reads or types itself (zshparam), as glob patterns: an assignment there is evaluated or lost.
+# REPLY, MATCH, MBEGIN and MEND are locals of the hook.
+CONTEXT_RESERVED='ARGC ARGV0 BASH_ENV BAUD CDPATH COLUMNS CORRECT_IGNORE* CPUTYPE DIRSTACKSIZE EGID ENV EPOCH* ERRNO
+  EUID FCEDIT FIGNORE FPATH FUNCNEST GID HISTCHARS HISTCMD HISTFILE HISTORY_IGNORE HISTSIZE HOME HOST IFS
+  KEYBOARD_HACK KEYTIMEOUT LANG LC_* LINENO LINES LISTMAX LOGCHECK LOGNAME MACHTYPE MAIL MAILCHECK MAILPATH MANPATH
+  MODULE_PATH NULLCMD OLDPWD OPTARG OPTIND OSTYPE PATH POSTEDIT PPID PROMPT* PS[1-4] PSVAR PWD RANDOM READNULLCMD
+  REPORTMEMORY REPORTTIME RPROMPT* RPS[12] SAVEHIST SECONDS SHLVL SIGNALS SPROMPT SRANDOM STTY TERM TERMINFO*
+  TIMEFMT TMOUT TMPPREFIX TMPSUFFIX TRY_BLOCK_* TTY TTYIDLE UID USERNAME VENDOR WATCH WATCHFMT WORDCHARS ZBEEP
+  ZDOTDIR ZLE_* ZSH_* _ REPLY MATCH MBEGIN MEND COORD_ACCOUNT_KIND COORD_EMPTY_CONFIG_DIR'
 
 context_path() {
   case "$1" in
@@ -58,9 +67,13 @@ context_config() {
 }
 
 context_variable() {
+  local pattern reserved
   [[ "$1" =~ ^[A-Z_][A-Z_0-9]*$ ]] || return 1
-  # REPLY, MATCH, MBEGIN and MEND are locals of the hook: a value there would be lost.
-  case "$1" in COORD_ACCOUNT_KIND|HOME|PWD|OLDPWD|PATH|FPATH|ZDOTDIR|IFS|REPLY|MATCH|MBEGIN|MEND|COORD_EMPTY_CONFIG_DIR) return 1 ;; esac
+  read -r -d '' -a reserved <<< "$CONTEXT_RESERVED"
+  for pattern in "${reserved[@]}"; do
+    # shellcheck disable=SC2053
+    [[ $1 != $pattern ]] || return 1
+  done
 }
 
 # company-roots.txt: folders whose plain contents use the company context. Not worktree-roots.txt, which only

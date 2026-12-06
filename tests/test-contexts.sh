@@ -140,6 +140,41 @@ printf '%s\n' "export FIXTURE_COMPANY_TOKEN='company test value'" '# a comment w
 eq 'single quotes and any comment are accepted' "$company" "$(probe "$CO/team" company -c "$show")"
 cp "$T/company env.orig" "$company_env"
 
+# Values are data and names are plain: zsh's own parameters, a typed name, an expansion or an equals or tilde
+# word never reaches the shell as code.
+{ cat "$T/company env.orig"; printf 'export SECONDS=SECONDS+100000\n'; } > "$company_env"
+fails 2 'generator refuses a zsh special name' "$S/contexts.sh" hook
+fails 2 'verify refuses a zsh special name' verify
+sed 's/^\(  _coord_context_names\[work\]=\).*/\1$'"'"'FIXTURE_COMPANY_TOKEN\\nSECONDS'"'"'/' "$XD/hook.zsh" > "$XD/special.zsh"
+printf 'source %q\n' "$XD/special.zsh" > "$XD/.zshenv"
+counter='export SECONDS; cd "$1"; print -r -- "$(( SECONDS < 1000 ))|${FIXTURE_COMPANY_TOKEN-unset}"; cd "$2"; print -r -- "$(( SECONDS < 1000 ))"'
+eq 'a hook that still names SECONDS refuses it, and the counter keeps its value' $'1|unset\n1' \
+  "$(probe "$PE" company -c "$counter" _ "$CO/team" "$PE")"
+cp "$XD/pristine" "$XD/.zshenv"
+{ cat "$T/company env.orig"; printf 'export FIXTURE_TYPED=changed\n'; } > "$company_env"
+"$S/contexts.sh" hook --out "$XD/typed.zsh"
+printf 'source %q\n' "$XD/typed.zsh" > "$XD/.zshenv"
+eq 'a name the shell already holds with a type is refused' 'keep|unset' \
+  "$(probe "$PE" company -c 'typeset -rx FIXTURE_TYPED=keep; cd "$1" 2>/dev/null; print -r -- "$FIXTURE_TYPED|${FIXTURE_COMPANY_TOKEN-unset}"' _ "$CO/team")"
+cp "$XD/pristine" "$XD/.zshenv"
+printf 'export FIXTURE_COMPANY_TOKEN="$RANDOM"\n' > "$company_env"
+eq 'a reference to a special parameter is refused' "$empty" "$(probe "$CO/team" company -c "$show")"
+printf 'export FIXTURE_COMPANY_TOKEN==ls\n' > "$company_env"
+eq 'an equals word is kept as data' '=ls' "$(probe "$CO/team" company -c 'print -r -- "$FIXTURE_COMPANY_TOKEN"')"
+printf 'export FIXTURE_COMPANY_TOKEN=x"$HOME"'"'"'$HOME'"'"'\n' > "$company_env"
+eq 'quotes are removed and only a plain reference is read' "x$HOME\$HOME" "$(probe "$CO/team" company -c 'print -r -- "$FIXTURE_COMPANY_TOKEN"')"
+printf 'export FIXTURE_COMPANY_TOKEN=~/x\n' > "$company_env"
+fails 1 'generator refuses a tilde word' "$S/contexts.sh" hook
+# The after-check: whatever sets a name the hook did not mean to set, its old value comes back and the context is refused.
+cp "$T/company env.orig" "$company_env"
+sed 's/^_coord_context_refs() {$/&\
+  typeset -gx FIXTURE_COUNTER=changed; typeset -g FIXTURE_NEWNAME=x/' "$XD/hook.zsh" > "$XD/leaky.zsh"
+printf 'source %q\n' "$XD/leaky.zsh" > "$XD/.zshenv"
+eq 'a changed export is restored and a new name removed' '1|unset|unset' \
+  "$(probe "$PE" company -c 'export FIXTURE_COUNTER=1; cd "$1"; print -r -- "$FIXTURE_COUNTER|${FIXTURE_NEWNAME-unset}|${FIXTURE_COMPANY_TOKEN-unset}"' _ "$CO/team")"
+cp "$XD/pristine" "$XD/.zshenv"
+cp "$T/company env.orig" "$company_env"
+
 printf 'export FIXTURE_NEW_TOKEN="new fixture only"\n' >> "$company_env"
 eq 'a stale hook never adds an export it cannot later clear' "$empty" "$(probe "$CO" company -c "$show")"
 printf 'work\tpersonal\t-\tcompany\n' > "$COORD_DATA/config/contexts.tsv"

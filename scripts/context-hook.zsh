@@ -64,25 +64,74 @@ _coord_context_select() {
   done
 }
 
-# Validate every line and its name against the generated list before evaluating the env file, then check that
-# no other name became exported. An edited env file can never add a variable that an older hook cannot clear.
+# Values are data: quotes are removed and only $NAME or ${NAME} of a plain scalar (or HOME) is read; nothing else
+# is expanded. Every line is checked before any name is set.
+_coord_context_refs() {
+  local text=$1 out= ref
+  while [[ $text == *'$'* ]]; do
+    out+=${text%%'$'*}; text=${text#*'$'}
+    if [[ $text == '{'* ]]; then
+      text=${text#'{'}; [[ $text == *'}'* ]] || return 1
+      ref=${text%%'}'*}; text=${text#*'}'}
+    else
+      ref=${text%%[^A-Za-z0-9_]*}; text=${text:${#ref}}
+    fi
+    [[ -n $ref && $ref != [0-9]* && $ref != *[^A-Za-z0-9_]* ]] || return 1
+    [[ $ref == HOME || ${parameters[$ref]-} == (|scalar|scalar-export) ]] || return 1
+    out+=${(P)ref}
+  done
+  REPLY=$out$text
+}
+
+_coord_context_value() {
+  local rest=$1 out= part q sq="'" dq='"'
+  while [[ -n $rest ]]; do
+    q=${rest[1]}
+    if [[ $q == $sq || $q == $dq ]]; then
+      rest=${rest[2,-1]}; [[ $rest == *$q* ]] || return 1
+      part=${rest%%$q*}; rest=${rest#*$q}
+      if [[ $q == $sq ]]; then REPLY=$part; else _coord_context_refs "$part" || return 1; fi
+    else
+      part=${rest%%[$sq$dq]*}; rest=${rest:${#part}}
+      [[ $part != *[^-A-Za-z0-9_./:@%+,=\$\{\}]* ]] && _coord_context_refs "$part" || return 1
+    fi
+    out+=$REPLY
+  done
+  REPLY=$out
+}
+
+# Then compare every other name and exported value: what the hook did not mean to set must come out unchanged,
+# whether the file is accepted or refused.
 _coord_context_env() {
-  local file=$1 names=$2 line contents= ignored='^[[:blank:]]*(#|$)' name
+  local file=$1 names=$2 line ignored='^[[:blank:]]*(#|$)' name value pattern n i
+  local volatile=' SECONDS RANDOM SRANDOM EPOCHSECONDS EPOCHREALTIME LINENO TTYIDLE HISTCMD ERRNO _ '
   local MATCH MBEGIN MEND match mbegin mend
-  local -a before extra
+  local -a set_names set_values known extra
+  local -A exported
   [[ -f $file && -r $file ]] || return 1
+  known=(${(k)parameters})
+  for n in ${(k)parameters[(R)*export*]}; do exported[$n]=${(P)n}; done
   while IFS= read -r line || [[ -n $line ]]; do
     [[ $line =~ $ignored ]] && continue
     [[ $line != *$'\r'* && $line != *'\'* && $line != *'`'* ]] || return 1
     [[ $line =~ $_coord_context_line && $'\n'$names$'\n' == *$'\n'"$match[1]"$'\n'* ]] || return 1
-    contents+=$line$'\n'
+    name=$match[1] value=${line#*=}
+    while [[ $value == *[[:blank:]] ]]; do value=${value%?}; done
+    for pattern in ${=_coord_context_reserved}; do [[ $name != ${~pattern} ]] || return 1; done
+    [[ ${parameters[$name]-} == (|scalar|scalar-export) ]] || return 1
+    _coord_context_value "$value" || return 1
+    set_names+=("$name") set_values+=("$REPLY")
   done < "$file"
-  before=(${(k)parameters[(R)*export*]})
-  eval "$contents"
-  for name in ${(k)parameters[(R)*export*]}; do
-    (( ${before[(Ie)$name]} )) || [[ $'\n'$names$'\n' == *$'\n'"$name"$'\n'* ]] || extra+=($name)
+  for ((i=1; i<=${#set_names}; i++)); do typeset -gx -- "$set_names[i]=$set_values[i]"; done
+  for n in ${(k)parameters}; do
+    (( ! ${set_names[(Ie)$n]} )) || continue
+    [[ ${parameters[$n]} != *local* ]] || continue
+    if (( ! ${known[(Ie)$n]} )); then extra+=($n)
+    elif [[ -n ${exported[$n]+x} && $volatile != *" $n "* && ${(P)n} != ${exported[$n]} ]]; then
+      typeset -gx -- "$n=${exported[$n]}"; extra+=(-)
+    fi
   done
-  (( ! ${#extra} )) || { unset -- "${extra[@]}"; return 1; }
+  (( ! ${#extra} )) || { unset -- ${extra:#-}; return 1; }
 }
 
 # A launched non-company agent outside any eligible context keeps the launcher's empty CLI folders,
@@ -98,6 +147,12 @@ _coord_context_empty_dirs() {
   done
 }
 
+# Unsetting a read-only name ends a non-interactive zsh: such a name is left, and refused as a context name.
+_coord_context_clear() {
+  local n
+  for n in $_coord_context_managed; do [[ ${parameters[$n]-} == *readonly* ]] || unset -- $n; done
+}
+
 _coord_context_update() {
   emulate -L zsh
   local REPLY selected kind entry
@@ -109,12 +164,12 @@ _coord_context_update() {
     if [[ -v COORD_ACCOUNT_KIND || ! -o interactive ]]; then selected=-; fi
   fi
   [[ $selected != $_coord_context_active ]] || return 0
-  if (( ${#_coord_context_managed} )); then unset -- "${_coord_context_managed[@]}"; fi
+  _coord_context_clear
   _coord_context_active=-
   [[ $selected != - ]] || { _coord_context_empty_dirs; return 0; }
   if [[ ${_coord_context_file[$selected]} != - ]]; then
     if ! _coord_context_env "${_coord_context_file[$selected]}" "${_coord_context_names[$selected]}"; then
-      if (( ${#_coord_context_managed} )); then unset -- "${_coord_context_managed[@]}"; fi
+      _coord_context_clear
       _coord_context_empty_dirs
       return 0
     fi
