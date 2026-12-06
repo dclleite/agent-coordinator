@@ -243,17 +243,24 @@ check_worktree_origin() {
   refuse_kind "$1" "$(accepts_of "$scope")" "$main ($scope scope), the main checkout of $2"
 }
 
+# explicit_route <path>: true when a rule other than "*" covers the path.
+explicit_route() {
+  routes | P=$1 awk -F'\t' 'BEGIN { p=tolower(ENVIRON["P"]) } $1=="*" { next } { pre=tolower($1) }
+    p==pre || index(p, pre"/")==1 || pre=="/" { found=1 } END { exit !found }'
+}
+
 context_of_path() {
   local row context idx main origin roots base company
   row=$(lookup "$1"); context=$(context_for_scope "${row##*$'\t'}")
-  if idx=$(context_index "$context") && [ "${CONTEXT_KINDS[idx]}" = company ]; then
+  if explicit_route "$1" && idx=$(context_index "$context") && [ "${CONTEXT_KINDS[idx]}" = company ]; then
     printf '%s\n' "$context"; return
   fi
-  # A linked worktree follows its main checkout, before any root it was placed under.
+  # A linked worktree follows its main checkout, even one with no context, before any root it was placed under.
   main=$(worktree_origin "$1") || exit $?
   if [ -n "$main" ]; then
     row=$(lookup "$main"); origin=$(context_for_scope "${row##*$'\t'}")
-    if [ -n "$origin" ]; then printf '%s\n' "$origin"; return; fi
+    [ -n "$origin" ] || die 1 "no context for the routed scope of '$main', the main checkout of '$1'"
+    printf '%s\n' "$origin"; return
   fi
   roots=$(company_context_roots) || exit $?
   while IFS=$'\t' read -r base company; do

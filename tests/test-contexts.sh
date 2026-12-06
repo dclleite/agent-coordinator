@@ -10,6 +10,13 @@ git -C "$PE" init -q
 git -C "$PE" -c user.name=Fixture -c user.email=fixture@example.invalid commit --allow-empty -qm initial
 git -C "$PE" worktree add -qd "$WR/personal-wt"
 mkdir -p "$T/cleanup-only"; printf '%s\n' "$T/cleanup-only" > "$COORD_DATA/config/worktree-roots.txt"
+# A checkout routed to a scope with no context row, with a worktree under the company root; and a personal
+# checkout's worktree placed inside the company-routed folder.
+mkdir -p "$T/side"; printf '%s\tcodex\tside\n' "$T/side" >> "$COORD_DATA/config/routing.tsv"
+git -C "$T/side" init -q
+git -C "$T/side" -c user.name=Fixture -c user.email=fixture@example.invalid commit --allow-empty -qm initial
+git -C "$T/side" worktree add -qd "$WR/side-wt"
+git -C "$PE" worktree add -qd "$CO/personal-wt"
 company_env="$T/company env"; personal_env="$T/personal's env"
 printf '  export FIXTURE_COMPANY_TOKEN="company test value"\n' > "$company_env"
 printf 'export FIXTURE_PERSONAL_TOKEN="personal test value"\n' > "$personal_env"
@@ -29,6 +36,8 @@ eq 'a symlink follows the physical company path' work "$("$S/route.sh" context "
 eq 'a detached worktree follows its main checkout' work "$("$S/route.sh" context "$WT/subfolder")"
 eq 'a configured company worktree home applies to its descendants' work "$("$S/route.sh" context "$WR/nested")"
 eq 'a personal worktree under a company root follows its origin' home "$("$S/route.sh" context "$WR/personal-wt")"
+fails 1 'a worktree whose main checkout has no context gets none, not the company root' "$S/route.sh" context "$WR/side-wt"
+eq "an explicit company route for the worktree's own folder still wins" work "$("$S/route.sh" context "$CO/personal-wt")"
 eq "cleanup's worktree roots do not make a folder company" home "$("$S/route.sh" context "$T/cleanup-only")"
 eq 'personal folder' home "$("$S/route.sh" context "$PE/app")"
 eq 'the coordinator folder follows its routed scope' home "$("$S/route.sh" context "$FIX")"
@@ -62,6 +71,8 @@ eq 'company shell in a detached worktree' "$company" "$(probe "$WT" company -c "
 eq 'company shell in a configured worktree home' "$company" "$(probe "$WR/nested" company -c "$show")"
 eq 'company shell in a personal worktree under a company root' "$personal" "$(probe "$WR/personal-wt" company -c "$show")"
 eq 'personal shell in a personal worktree under a company root' "$personal" "$(probe "$WR/personal-wt" personal -c "$show")"
+eq 'company shell in a worktree whose main checkout has no context' "$empty" "$(probe "$WR/side-wt" company -c "$show")"
+eq 'company shell in a personal worktree inside a company-routed folder' "$company" "$(probe "$CO/personal-wt" company -c "$show")"
 eq 'untagged interactive shell in company folder' "$company" "$(probe "$CO" unset -ic "$show")"
 eq 'untagged non-interactive shell in company folder' "$empty" "$(probe "$CO" unset -c "$show")"
 for kind in personal local; do

@@ -7,6 +7,7 @@ _coord_context_physical() {
   REPLY=$real
 }
 
+# Status 0 when a rule other than "*" matched.
 _coord_context_route() {
   local directory=${(L)1} prefix i
   REPLY=-
@@ -14,24 +15,27 @@ _coord_context_route() {
     prefix=${(L)_coord_context_prefixes[i]}
     if [[ $prefix == '*' || $directory/ == "${prefix%/}"/* ]]; then
       REPLY=${_coord_context_targets[i]}
+      [[ $prefix != '*' ]]
       return
     fi
   done
+  return 1
 }
 
 # Only a linked checkout needs Git. Cache its main checkout for later moves within it.
+# Status 0 with the main checkout's context (maybe -), 2 when not a linked checkout, 1 when it cannot be read.
 _coord_context_origin() {
   local directory=$1 pointer metadata git_root
   REPLY=-
   while [[ $directory != / ]]; do
-    [[ ! -d $directory/.git ]] || return 0
+    [[ ! -d $directory/.git ]] || return 2
     if [[ -e $directory/.git || -L $directory/.git ]]; then
       IFS= read -r pointer < "$directory/.git" || return 1
       [[ $pointer == 'gitdir: '* ]] || return 1
       metadata=${pointer#gitdir: }
       [[ $metadata == /* ]] || metadata=$directory/$metadata
       [[ -d $metadata ]] || return 1
-      [[ -f $metadata/commondir ]] || return 0
+      [[ -f $metadata/commondir ]] || return 2
       if [[ -z ${_coord_context_origins[$metadata]-} ]]; then
         git_root=$(unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR; command git -C "$directory" worktree list --porcelain) || return 1
         git_root=${git_root%%$'\n'*}
@@ -40,20 +44,22 @@ _coord_context_origin() {
         _coord_context_origins[$metadata]=$REPLY
       fi
       _coord_context_route "${_coord_context_origins[$metadata]}"
-      return
+      return 0
     fi
     directory=${directory:h}
   done
+  return 2
 }
 
 _coord_context_select() {
-  local directory=$1 selected i prefix
-  _coord_context_route "$directory"
+  local directory=$1 selected explicit=0 i prefix rc
+  _coord_context_route "$directory" && explicit=1
   selected=$REPLY
-  [[ ${_coord_context_kind[$selected]-} != company ]] || return 0
-  _coord_context_origin "$directory" || { REPLY=-; return 0; }
-  # A linked worktree follows its main checkout, before any root it was placed under.
-  [[ $REPLY == - ]] || return 0
+  (( ! explicit )) || [[ ${_coord_context_kind[$selected]-} != company ]] || return 0
+  # A linked worktree follows its main checkout, even one with no context, before any root it was placed under.
+  _coord_context_origin "$directory"; rc=$?
+  (( rc != 1 )) || { REPLY=-; return 0; }
+  (( rc != 0 )) || return 0
   REPLY=$selected
   for ((i=1; i<=${#_coord_context_roots}; i++)); do
     prefix=${(L)_coord_context_roots[i]}
