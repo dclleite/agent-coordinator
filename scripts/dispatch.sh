@@ -92,15 +92,23 @@ write_role() {
   } > "$output"
 }
 
-# select_brief <task-dir> <role> <first-provider> <repo> <extra-context> <question>
-# Sets provider and BRIEF_CONTEXT before any request or question is appended.
+# select_brief <task-dir> <role> <first-provider> <repo> <extra-context> <question> [<addressee>]
+# Sets provider and BRIEF_CONTEXT before any request or question is appended. Each candidate's brief is built and
+# scanned whole, with the pending message (MSG) in the request as request-add.sh would write it.
 select_brief() {
-  local dir=$1 role=$2 first=$3 repo=$4 extra=$5 question=$6 alternatives candidate rc
+  local dir=$1 role=$2 first=$3 repo=$4 extra=$5 question=$6 to=${7:-} alternatives candidate rc preview
   BRIEF_CONTEXT=$(mktemp "$dir/.dispatch-context.XXXXXX") || die 1 "cannot write in $dir"
-  CLEAN+=("$BRIEF_CONTEXT")
+  preview=$(mktemp "$dir/.dispatch-request.XXXXXX") || die 1 "cannot write in $dir"
+  CLEAN+=("$BRIEF_CONTEXT" "$preview")
+  if [ -n "$MSG" ]; then
+    "$SCRIPTS/request-add.sh" "$dir" ${to:+--to "$to"} --preview < "$MSG" > "$preview" || exit $?
+  else
+    cat "$dir/request.md" > "$preview" || die 1 "cannot read $dir/request.md"
+  fi
+  set -- --check-context --question "$question" --request "$preview"
   provider=$first
   write_role "$dir" "$role" "$provider" "$extra" "$BRIEF_CONTEXT" || exit $?
-  "$SCRIPTS/brief-build.sh" --for "$provider" --check-context --question "$question" "$dir" "$BRIEF_CONTEXT" && return 0
+  "$SCRIPTS/brief-build.sh" --for "$provider" "$@" "$dir" "$BRIEF_CONTEXT" && return 0
   rc=$?
   [ "$rc" -eq 1 ] || exit "$rc"
   alternatives=$("$SCRIPTS/route.sh" candidates "$dir" ${repo:+"$repo"} 2>/dev/null) || alternatives=""
@@ -108,7 +116,7 @@ select_brief() {
     [ -n "$candidate" ] && [ "$candidate" != "$first" ] || continue
     "$SCRIPTS/route.sh" check "$candidate" "$ROOT" >/dev/null 2>&1 || continue
     write_role "$dir" "$role" "$candidate" "$extra" "$BRIEF_CONTEXT" || exit $?
-    if "$SCRIPTS/brief-build.sh" --for "$candidate" --check-context --question "$question" "$dir" "$BRIEF_CONTEXT"; then
+    if "$SCRIPTS/brief-build.sh" --for "$candidate" "$@" "$dir" "$BRIEF_CONTEXT"; then
       provider=$candidate
       echo "brief refused for $first, using $provider" >&2
       "$SCRIPTS/ledger.sh" "$dir" decision "brief refused for $first, using $provider" || exit $?
@@ -201,7 +209,7 @@ record() {
   "$SCRIPTS/board.sh" >/dev/null 2>&1 || echo "board=not rebuilt"
 }
 
-CLEAN=() NEWDIR="" COMPLETE=0
+CLEAN=() NEWDIR="" COMPLETE=0 MSG=""
 cleanup() {
   local f
   for f in ${CLEAN[@]+"${CLEAN[@]}"}; do rm -f "$f"; done
@@ -291,7 +299,7 @@ case "$cmd" in
     else
       provider=$(pick_provider "$dir") || exit 1
     fi
-    select_brief "$dir" sub-coordinator "$provider" "" "$ctx" "$question"
+    select_brief "$dir" sub-coordinator "$provider" "" "$ctx" "$question" "$to"
     if [ -n "$SUB_THREAD" ] && [ "$provider" = "$SUB_PROVIDER" ]; then
       MODEL=$SUB_MODEL EFFORT=$SUB_EFFORT
     else

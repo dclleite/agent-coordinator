@@ -8,18 +8,20 @@
 #   --commits   check the messages, authors and committers of those commits and every file they add or change,
 #               merge commits included
 #   --tag       check an annotated tag's message and tagger (the pre-push hook, for each tag it sends)
-#   --brief     check a provider brief's supporting context for private terms, ticket keys, hosts and secrets
+#   --brief     check a provider brief's supporting context for private terms, ticket keys, hosts and secrets;
+#               with --sent <file>, the secrets are looked for in that file instead: the whole brief as sent
 set -u
 . "$(dirname "$0")/lib.sh"
-generic=0; commits=0; staged=0; identity=0; tag="" brief=""
-USAGE="usage: public-check.sh [--generic] [--staged [--identity] | --tag <tag> | --commits <range> | --brief <file>]"
+generic=0; commits=0; staged=0; identity=0; tag="" brief="" sent=""
+USAGE="usage: public-check.sh [--generic] [--staged [--identity] | --tag <tag> | --commits <range> | --brief <file> [--sent <file>]]"
 while [ $# -gt 0 ]; do
   case $1 in
     --generic) generic=1; shift ;;
     --staged) staged=1; shift ;;
     --identity) identity=1; shift ;;
     --tag) [ $# -ge 2 ] && [ -n "$2" ] || die 2 "$USAGE"; tag=$2; shift 2 ;;
-    --brief) [ $# -ge 2 ] && [ -f "$2" ] && [ -r "$2" ] || die 2 "$USAGE"; brief=$2; shift 2 ;;
+    --brief|--sent) [ $# -ge 2 ] && [ -f "$2" ] && [ -r "$2" ] || die 2 "$USAGE"
+      if [ "$1" = --brief ]; then brief=$2; else sent=$2; fi; shift 2 ;;
     --commits) commits=1; shift; break ;;
     *) die 2 "$USAGE" ;;
   esac
@@ -29,6 +31,7 @@ modes=$((commits + staged)); [ -z "$tag" ] || modes=$((modes + 1))
 [ -z "$brief" ] || { [ "$generic" -eq 0 ] || die 2 "$USAGE"; modes=$((modes + 1)); }
 [ "$modes" -le 1 ] || die 2 "$USAGE"
 [ "$identity" -eq 0 ] || [ "$staged" -eq 1 ] || die 2 "$USAGE"
+[ -z "$sent" ] || [ -n "$brief" ] || die 2 "$USAGE"
 export LC_ALL=C
 
 W=$(mktemp -d "${TMPDIR:-/tmp}/public-check.XXXXXX") || die 2 "cannot create a temporary folder"
@@ -97,9 +100,9 @@ if [ -n "$brief" ]; then
   DETECTORS=$(printf '%s\n' "$DETECTORS" | awk -F'\t' '$1 == "internal host" || $1 == "ticket key"')
 fi
 
-# check_file <file> <name shown in the report>
+# check_file <file> <name shown in the report> [<1: also scan for secrets (default), 0: not>]
 check_file() {
-  local f=$1 name=$2 kind re n rest rc=0
+  local f=$1 name=$2 secrets=${3:-1} kind re rc=0
   [ -s "$f" ] || return 0
   if ! grep -qI '' "$f" 2>/dev/null; then
     grep -qxF -e "$name" "$W/allow" "$W/allowt" || printf '%s: binary file\n' "$name" >> "$W/report"
@@ -107,28 +110,28 @@ check_file() {
   fi
   : > "$W/hits"
   while IFS='	' read -r kind re; do
+    [ -n "$re" ] || continue
     grep -noE -e "$re" "$f" 2>/dev/null | sed "s/:/	$kind	/" >> "$W/hits"
   done <<< "$DETECTORS"
   [ -s "$W/terms" ] && grep -noiF -f "$W/terms" "$f" 2>/dev/null | sed 's/:/	private term	/' >> "$W/hits"
   [ -s "$W/ident" ] && grep -noiwF -f "$W/ident" "$f" 2>/dev/null | sed 's/:/	local user or host	/' >> "$W/hits"
-  # secret-scan.sh never prints the text, so an allow entry is matched against the whole line instead.
-  bash "$SCRIPTS/secret-scan.sh" "$f" > "$W/secrets" 2>/dev/null || rc=$?
-  [ "$rc" -le 1 ] || die 2 "$name: secret scan failed"
-  while IFS= read -r rest; do
-    n=${rest#line }; n=${n%%:*}; kind=${rest#*: }
-    printf '%s\tsecret: %s\t%s\n' "$n" "$kind" "$(sed -n "${n}p" "$f")"
-  done < "$W/secrets" >> "$W/hits"
+  if [ "$secrets" -eq 1 ]; then
+    bash "$SCRIPTS/secret-scan.sh" --values "$f" > "$W/secrets" 2>/dev/null || rc=$?
+    [ "$rc" -le 1 ] || die 2 "$name: secret scan failed"
+    sed 's/	/	secret: /' "$W/secrets" >> "$W/hits"
+  fi
   [ -s "$W/hits" ] || return 0
   awk -F'\t' -v name="$name" -v allowf="$W/allow" -v allowtf="$W/allowt" -v localf="${brief:+$W/local}" '
-    BEGIN { while ((getline a < allowf) > 0) { allow[a] = 1; if (length(a) >= 8) long[++nl] = a }
-      while ((getline a < allowtf) > 0) { pattern[a] = 1; if (length(a) >= 8) long[++nl] = a }
+    BEGIN { while ((getline a < allowf) > 0) { allow[a] = 1; long[++nl] = a }
+      while ((getline a < allowtf) > 0) { pattern[a] = 1; long[++nl] = a }
       if (localf != "") while ((getline a < localf) > 0) local_term[tolower(a)] = 1 }
     function trim(m, k) { if (k == "home path") sub(/^[^A-Za-z0-9\/]+/, "", m); else sub(/^[^A-Za-z0-9]+/, "", m); while (m ~ /[^A-Za-z0-9]$/) sub(/.$/, "", m); return m }
     function example_host(h) { return h ~ /(^|\.)(example(\.(invalid|com|org|net))?|invalid|test|localhost)$/ }
     function public_host(h) { return h ~ /(^|\.)(github\.com|gitlab\.com|claude\.com|anthropic\.com|openai\.com|visualstudio\.com|microsoft\.com|google\.com)$/ || h ~ /^(www|api|app|status|docs|hooks)\.slack\.com$/ }
     {
       line = $1; kind = $2; m = $0; sub(/^[^\t]*\t[^\t]*\t/, "", m)
-      if (kind ~ /^secret: /) { for (i = 1; i <= nl; i++) if (index(m, long[i])) next }
+      # An exception names the detected value itself: a label elsewhere on the line passes nothing.
+      if (kind ~ /^secret: /) { sub(/^[^A-Za-z0-9]+/, "", m); for (i = 1; i <= nl; i++) if (index(long[i], m)) next }
       else {
         mine = (kind == "private term" || kind == "local user or host")
         if (!mine) m = trim(m, kind)
@@ -155,7 +158,14 @@ blob() {
 
 checked=0
 if [ -n "$brief" ]; then
-  check_file "$brief" "brief context"
+  if [ -n "$sent" ]; then
+    check_file "$brief" "brief context" 0
+    # The request and its history may name the company and the work's status, never a credential.
+    DETECTORS=""; : > "$W/terms"
+    check_file "$sent" "brief"
+  else
+    check_file "$brief" "brief context"
+  fi
   [ ! -s "$W/report" ] || { cat "$W/report"; exit 1; }
   exit 0
 elif [ -n "$tag" ]; then

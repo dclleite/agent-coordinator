@@ -32,18 +32,41 @@ printf 'see widgetsecret notes\n%s\n' "$fake_key" > "$T/scan-context"
 fails 1 "a personal brief with sensitive content is refused" $S/brief-build.sh --for codex "$X" "$T/scan-context"
 out=$($S/brief-build.sh --for codex "$X" "$T/scan-context" 2>"$T/scan-error")
 eq "a refused brief emits no content" "" "$out"
-eq "diagnostics name the location and detector only" $'brief context: line 2: ticket key\nbrief context: line 4: private term\nbrief context: line 5: secret: gitlab token' "$(sort -k4,4n "$T/scan-error")"
+eq "diagnostics name the location and detector only" $'brief context: line 2: ticket key\nbrief context: line 4: private term\nbrief: line 13: secret: gitlab token' "$(sort -k1,1 -k4,4n "$T/scan-error")"
 fails 1 "an unclassified provider is scanned" $S/brief-build.sh --for unknown "$X" "$T/scan-context"
 fails 1 "a local provider is scanned" $S/brief-build.sh --for localmodel "$X" "$T/scan-context"
 ok "a company provider can receive the same brief" $S/brief-build.sh --for claude "$X" "$T/scan-context"
 Y=$($S/task-new.sh personal - scan2 "Scan 2"); printf 'A widgetSecret request\n' | $S/request-add.sh "$Y" >/dev/null
 echo "plain context" > "$T/plain"
 ok "a private term in the developer's request does not refuse the brief" $S/brief-build.sh --for codex "$Y" "$T/plain"
-# A pasted company handoff is still caught: ticket key, company host, a repository name the term list holds.
+# A pasted company handoff is still caught: company host, a repository name the term list holds.
 printf 'Widgetsecret\nacme-billing\n' > "$COORD_DATA/sensitive-terms.txt"
-printf 'from the handoff:\nfixed in acme-billing, see https://%s/x/merge_requests/3\n' "code.acme-corp"".com" > "$T/pasted"
-fails 1 "a pasted repository name is refused" $S/brief-build.sh --for codex "$X" "$T/pasted"
-ok "the company host is named" sh -c '"$1" --for codex "$2" "$3" 2>&1 | grep -q "internal host"' _ "$S/brief-build.sh" "$X" "$T/pasted"
+ok "the task used below is otherwise accepted" $S/brief-build.sh --for codex "$Y" "$T/plain"
+printf 'from the handoff:\nfixed in acme-billing\n' > "$T/repo-only"
+fails 1 "a pasted repository name alone is refused" $S/brief-build.sh --for codex "$Y" "$T/repo-only"
+eq "the repository name is what is named" "brief context: line 2: private term" \
+  "$($S/brief-build.sh --for codex "$Y" "$T/repo-only" 2>&1 >/dev/null | grep '^brief')"
+printf 'from the handoff:\nsee https://%s/x/merge_requests/3\n' "code.acme-corp"".com" > "$T/pasted"
+fails 1 "a pasted company host is refused" $S/brief-build.sh --for codex "$Y" "$T/pasted"
+ok "the company host is named" sh -c '"$1" --for codex "$2" "$3" 2>&1 | grep -qx "brief context: line 2: internal host"' _ "$S/brief-build.sh" "$Y" "$T/pasted"
+# The request may name the company and the work's status, never a credential: the whole brief is scanned for one,
+# the request and its history included, and an exception names the detected value, never its line.
+Z=$($S/task-new.sh personal - scan3 "Scan 3")
+printf 'old message with %s\n' "$fake_key" | $S/request-add.sh "$Z" >/dev/null
+printf 'A widgetSecret status update\n' | $S/request-add.sh "$Z" >/dev/null
+fails 1 "a credential in the request history is refused for a personal provider" $S/brief-build.sh --for codex "$Z" "$T/plain"
+eq "the refusal names the line in the brief" "brief: line 6: secret: gitlab token" \
+  "$($S/brief-build.sh --for codex "$Z" "$T/plain" 2>&1 >/dev/null | grep '^brief')"
+ok "a company provider still receives it" $S/brief-build.sh --for claude "$Z" "$T/plain"
+printf 'old message with\n' > "$T/req-ok"
+fails 1 "a pending message is scanned in the request it will join" \
+  $S/brief-build.sh --for codex --check-context --request "$T/req-ok" "$Z" "$T/scan-context"
+ok "a clean pending request passes the check" $S/brief-build.sh --for codex --check-context --request "$T/req-ok" "$Y" "$T/plain"
+printf 'widgetsecret\nold message with\n' > "$COORD_DATA/brief-allow.txt"
+fails 1 "an allowed label on the line does not pass the credential" $S/brief-build.sh --for codex "$Z" "$T/plain"
+printf '%s\n' "$fake_key" > "$COORD_DATA/brief-allow.txt"
+ok "an exception naming the value passes it" $S/brief-build.sh --for codex "$Z" "$T/plain"
+rm -f "$COORD_DATA/brief-allow.txt"
 # Setup seeds the home folder and local identities into the term list; a worker context carries them by design.
 printf 'Widgetsecret\n%s\n%s\n' "$HOME" "$(id -un)" > "$COORD_DATA/sensitive-terms.txt"
 printf 'Workspace %s/work/tree, user %s\n' "$HOME" "$(id -un)" > "$T/local-ctx"

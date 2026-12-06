@@ -177,6 +177,17 @@ eq "add: the codex sub-coordinator cannot receive it and is stopped" "thr_codex 
 eq "add: the message is recorded once" "$((n + 1))" "$(grep -c '^<!-- msg ' "$FB/request.md")"
 out=$(printf 'q\n' | $S/dispatch.sh add "$FB" --question "About widgetsecret?" 2>"$T/fb-err")
 eq "a refused question also falls back" claude "$(val provider "$out")"
+# A credential in the developer's own message is scanned in the request it will join, before it is recorded.
+printf 'deploy with %s\n' "glpat-""FAKE000000000000000000" > "$T/req-secret"
+out=$($S/dispatch.sh new personal - fb4 "Fallback 4" < "$T/req-secret" 2>"$T/fb-err"); FB4=$(val task_dir "$out")
+eq "a credential in a new message falls back" claude "$(val provider "$out")"
+ok "its brief verifies" $S/brief-check.sh "$FB4" "$(val brief "$out")"
+n=$(grep -c '^<!-- msg ' "$FB/request.md")
+out=$($S/dispatch.sh add "$FB" < "$T/req-secret" 2>"$T/fb-err")
+eq "a credential in an added message falls back" claude "$(val provider "$out")"
+eq "and the message is recorded once" "$((n + 1))" "$(grep -c '^<!-- msg ' "$FB/request.md")"
 printf 'codex\tpersonal\tcodex\t-\t-\t-\n' > "$COORD_DATA/config/providers.tsv"
+fails 1 "no credential reaches a personal-only task" sh -c '"$1"/dispatch.sh new personal - fb5 "F5" < "$2"' _ "$S" "$T/req-secret"
+ok "nothing left of it" test ! -e "$COORD_DATA/tasks/personal/fb5"
 fails 1 "no other candidate: refused, nothing created" sh -c '"$1"/dispatch.sh new personal - fb3 "F3" --context "$2" < "$3"' _ "$S" "$T/pasted" "$T/req"
 ok "nothing left of it" test ! -e "$COORD_DATA/tasks/personal/fb3"
