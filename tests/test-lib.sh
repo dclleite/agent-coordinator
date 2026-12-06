@@ -45,18 +45,39 @@ rm -rf "$L"; mkdir "$L"
 fails 1 "a lock with no owner yet is waited for" env LOCK_WAIT_SEC=1 bash -c '. "$1"; lock_take "$2"' _ "$ROOT/scripts/lib.sh" "$L"
 rm -rf "$L"; lock_take "$L"; ok "own lock" test -d "$L"; lock_drop "$L"; ok "own lock dropped" test ! -e "$L"
 lock_drop "$L"; ok "dropping a missing lock is harmless" true
-# Breaking a stale lock: one waiter at a time, and never a lock that is live again.
-mkdir "$L"; printf '999999.1 0 x\n' > "$L/owner"; : > "$L.break"
-ok "another breaker at work: the stale lock is left to it" sh -c '! bash -c ". \"\$1\"; _lock_break \"\$2\"" _ "$1" "$2" && test -d "$2"' _ "$ROOT/scripts/lib.sh" "$L"
-touch -t 202001010000 "$L.break"
-ok "a breaker that died long ago does not block it" bash -c '. "$1"; _lock_break "$2"' _ "$ROOT/scripts/lib.sh" "$L"
-ok "the stale lock is gone and no break file is left" sh -c 'test ! -e "$1" && test ! -e "$1.break"' _ "$L"
-lock_take "$L"
-ok "a lock retaken by a live writer is not broken" sh -c 'bash -c ". \"\$1\"; _lock_break \"\$2\"" _ "$1" "$2"; test -d "$2"' _ "$ROOT/scripts/lib.sh" "$L"
-lock_drop "$L"
+# Taking over a dead owner's lock: in place, by one waiter only, and never a lock that is live again.
+lib=$ROOT/scripts/lib.sh; dead='999999.1 0 x'
+mkdir "$L"; printf '%s\n' "$dead" > "$L/owner"
+ok "a dead owner's lock is taken over in place" bash -c '. "$1"; _lock_claim "$2" && [ "$(_lock_owner "$2")" = "$_LOCK_ME" ]' _ "$lib" "$L"
+rm -rf "$L"
+# Two recoveries of the same expired claim, interleaved: both waiters judged the same dead owner; the first takes
+# the lock and holds it, then the second moves what it believes is the dead owner's line.
+mkdir "$L"; printf '%s\n' "$dead" > "$L/owner"
+bash -c '. "$1"; _lock_claim "$2" || exit 1; echo held > "$3"; sleep 30' _ "$lib" "$L" "$LK/held" & HP=$!
+i=0; until [ -s "$LK/held" ] || [ $i -ge 50 ]; do sleep 0.1; i=$((i+1)); done
+first=$(cat "$L/owner")
+fails 1 "the second recovery of the same dead owner does not pass" bash -c '. "$1"; _lock_claim "$2" "$3"' _ "$lib" "$L" "$dead"
+eq "the first waiter still holds the lock" "$first" "$(cat "$L/owner")"
+eq "and nothing of the second is left" "" "$(cd "$L" && ls -A | grep -v '^owner' | grep -v "^owner.dead.$HP\.")"
+fails 1 "a waiter cannot take the live lock either" env LOCK_WAIT_SEC=1 bash -c '. "$1"; lock_take "$2"' _ "$lib" "$L"
+kill "$HP" 2>/dev/null; wait "$HP" 2>/dev/null; rm -rf "$L"
+# A waiter that died between moving the dead owner aside and writing its own: the next one takes the lock at once.
+mkdir "$L"; printf '%s\n' "$dead" > "$L/owner.dead.999998.1"
+ok "a lock left by a waiter that died is taken without waiting a minute" env LOCK_WAIT_SEC=1 bash -c '. "$1"; lock_take "$2"' _ "$lib" "$L"
+rm -rf "$L"
+# A waiter that died right after moving a live owner's line aside: the line is put back, the lock stays held.
+sleep 30 & HP=$!
+mkdir "$L"; printf '%s.1 %s %s\n' "$HP" "$(date +%s)" "$(proc_start "$HP")" > "$L/owner.dead.999998.1"
+fails 1 "a live owner's line moved by a dead waiter is not taken" env LOCK_WAIT_SEC=1 bash -c '. "$1"; lock_take "$2"' _ "$lib" "$L"
+eq "the line is back" "$HP.1" "$(_lock_owner "$L")"
+kill "$HP" 2>/dev/null; wait "$HP" 2>/dev/null; rm -rf "$L"
 mkdir "$L"; printf 'x\n' > "$L/owner"; chmod 000 "$L/owner"
-eq "an unreadable owner file prints no error" "" "$(bash -c '. "$1"; _lock_owner "$2"; _lock_stale "$2"' _ "$ROOT/scripts/lib.sh" "$L" 2>&1 >/dev/null)"
+eq "an unreadable owner file prints no error" "" "$(bash -c '. "$1"; _lock_owner "$2"; _lock_claim "$2"' _ "$lib" "$L" 2>&1 >/dev/null)"
 chmod 600 "$L/owner"; rm -rf "$L"
+# A lock that cannot be removed is reported, not dropped in silence.
+lock_take "$L"; chmod 555 "$LK"
+fails 1 "lock_drop reports a lock it cannot remove" lock_drop "$L"
+chmod 755 "$LK"; rm -rf "$L"
 # Many writers, some of them waiting on stale locks: every increment lands once.
 mkdir "$L"; printf '999999.1 0 x\n' > "$L/owner"; echo 0 > "$LK/n"
 for i in $(seq 1 12); do bash -c '. "$1"; for k in 1 2 3; do lock_take "$2"; n=$(cat "$3"); echo $((n+1)) > "$3"; lock_drop "$2"; done' _ "$ROOT/scripts/lib.sh" "$L" "$LK/n" & done; wait

@@ -168,31 +168,58 @@ sha256() {
 }
 
 # lock_take <lock-folder> / lock_drop <lock-folder>: one writer at a time on a record.
-# The wait is bounded (LOCK_WAIT_SEC). A lock whose owner process is gone (by id and start time) is taken over;
-# a live owner keeps it however long it holds. lock_drop removes only a lock this process holds.
+# The wait is bounded (LOCK_WAIT_SEC). A lock whose owner process is gone (by id and start time) is taken over
+# in place; a live owner keeps it however long it holds. lock_drop removes only a lock this process holds.
 _LOCK_ME="$$.$RANDOM$RANDOM"
 _lock_owner() { local t=""; [ -f "$1/owner" ] && { read -r t _ < "$1/owner"; } 2>/dev/null; echo "$t"; }
-_lock_stale() {
-  local t="" when="" start="" pid now
-  [ -f "$1/owner" ] && { read -r t when start < "$1/owner"; } 2>/dev/null
+# _lock_gone "<token> <time> <start>": the owner that line names is no longer running.
+_lock_gone() {
+  local t when start pid now
+  read -r t when start <<< "$1"
   pid=${t%%.*}
-  case "$pid" in
-    # No owner written yet: only a writer that died between mkdir and the write leaves it, so wait a minute.
-    ''|*[!0-9]*) [ -n "$(find "$1" -maxdepth 0 -mmin +1 2>/dev/null)" ]; return ;;
-  esac
+  case "$pid" in ''|*[!0-9]*) return 1 ;; esac
   now=$(proc_start "$pid")
   [ -z "$now" ] && return 0
   [ -n "$start" ] && [ "$now" != "$start" ]
 }
-# _lock_break <lock>: removes a stale lock, one waiter at a time. Without the break file a second waiter
-# that judged the same lock stale could remove the lock the first has just retaken.
-_lock_break() {
-  local b=$1.break
-  # Only a breaker that died between its two lines leaves the file behind.
-  [ -z "$(find "$b" -maxdepth 0 -mmin +1 2>/dev/null)" ] || rm -f "$b"
-  ( set -C; : > "$b" ) 2>/dev/null || return 1
-  if [ -d "$1" ] && _lock_stale "$1"; then rm -rf "$1"; fi
-  rm -f "$b"
+# _lock_orphan <lock>: a lock with no owner line that nobody will finish. Either a writer died between mkdir and
+# its owner line, or a waiter died after moving a dead owner aside; one that moved a live owner aside has it put
+# back. A lock folder unchanged for a minute counts as abandoned whatever its process ids say (ids are reused).
+_lock_orphan() {
+  local f pid line old
+  old=$(find "$1" -maxdepth 0 -mmin +1 2>/dev/null)
+  for f in "$1"/owner.dead.*; do
+    [ -f "$f" ] || continue
+    pid=${f##*/owner.dead.}; pid=${pid%%.*}
+    [ -z "$(proc_start "$pid")" ] || [ -n "$old" ] || return 1
+    { IFS= read -r line < "$f"; } 2>/dev/null || line=""
+    if [ -n "$line" ] && ! _lock_gone "$line"; then ln "$f" "$1/owner" 2>/dev/null; return 1; fi
+    return 0
+  done
+  [ -n "$old" ]
+}
+# _lock_claim <lock> [<owner line already judged gone>]: takes over an abandoned lock, true once this process
+# holds it. The dead owner's line is moved aside under a name of this process: of two waiters that judged the
+# same owner, one rename wins, and a rename that took a newer owner's line puts it back.
+_lock_claim() {
+  local l=$1 seen=${2-} moved line
+  [ $# -ge 2 ] || { IFS= read -r seen < "$l/owner"; } 2>/dev/null || seen=""
+  if [ $# -ge 2 ] || [ -e "$l/owner" ]; then
+    # An owner file left empty or unreadable is judged by its age, like a missing one.
+    if [ -n "$seen" ]; then _lock_gone "$seen" || return 1
+    else [ -n "$(find "$l/owner" -maxdepth 0 -mmin +1 2>/dev/null)" ] || return 1; fi
+    moved=$l/owner.dead.$_LOCK_ME
+    mv "$l/owner" "$moved" 2>/dev/null || return 1
+    { IFS= read -r line < "$moved"; } 2>/dev/null || line=""
+    if [ "$line" != "$seen" ]; then
+      ln "$moved" "$l/owner" 2>/dev/null
+      rm -f "$moved"
+      return 1
+    fi
+  else
+    [ -d "$l" ] && _lock_orphan "$l" || return 1
+  fi
+  ( set -C; printf '%s %s %s\n' "$_LOCK_ME" "$(date +%s)" "$(proc_start $$)" > "$l/owner" ) 2>/dev/null
 }
 lock_take() {
   local l=$1 i=0 max
@@ -200,12 +227,15 @@ lock_take() {
   # mkdir alone is not the claim: uutils mkdir (Ubuntu 26.04) can report success to two racing callers.
   # The owner file, created with noclobber, is: only one writer creates it.
   until mkdir "$l" 2>/dev/null && ( set -C; printf '%s %s %s\n' "$_LOCK_ME" "$(date +%s)" "$(proc_start $$)" > "$l/owner" ) 2>/dev/null; do
-    if [ -d "$l" ] && _lock_stale "$l" && _lock_break "$l"; then continue; fi
+    if [ -d "$l" ] && _lock_claim "$l"; then return 0; fi
     i=$((i + 1)); [ "$i" -lt "$max" ] || die 1 "busy: $l is held by another writer"
     sleep 0.1
   done
 }
-lock_drop() { [ -d "$1" ] && [ "$(_lock_owner "$1")" = "$_LOCK_ME" ] && rm -rf "$1"; return 0; }
+lock_drop() {
+  [ -d "$1" ] && [ "$(_lock_owner "$1")" = "$_LOCK_ME" ] || return 0
+  rm -rf "$1"
+}
 
 # proc_start <pid>: the start time of a process as ps prints it, on one line; empty once it is gone.
 proc_start() { LC_ALL=C ps -o lstart= -p "$1" 2>/dev/null | tr -s ' ' | sed 's/^ //; s/ $//'; }
