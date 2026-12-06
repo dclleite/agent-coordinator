@@ -45,6 +45,22 @@ rm -rf "$L"; mkdir "$L"
 fails 1 "a lock with no owner yet is waited for" env LOCK_WAIT_SEC=1 bash -c '. "$1"; lock_take "$2"' _ "$ROOT/scripts/lib.sh" "$L"
 rm -rf "$L"; lock_take "$L"; ok "own lock" test -d "$L"; lock_drop "$L"; ok "own lock dropped" test ! -e "$L"
 lock_drop "$L"; ok "dropping a missing lock is harmless" true
+# Breaking a stale lock: one waiter at a time, and never a lock that is live again.
+mkdir "$L"; printf '999999.1 0 x\n' > "$L/owner"; : > "$L.break"
+ok "another breaker at work: the stale lock is left to it" sh -c '! bash -c ". \"\$1\"; _lock_break \"\$2\"" _ "$1" "$2" && test -d "$2"' _ "$ROOT/scripts/lib.sh" "$L"
+touch -t 202001010000 "$L.break"
+ok "a breaker that died long ago does not block it" bash -c '. "$1"; _lock_break "$2"' _ "$ROOT/scripts/lib.sh" "$L"
+ok "the stale lock is gone and no break file is left" sh -c 'test ! -e "$1" && test ! -e "$1.break"' _ "$L"
+lock_take "$L"
+ok "a lock retaken by a live writer is not broken" sh -c 'bash -c ". \"\$1\"; _lock_break \"\$2\"" _ "$1" "$2"; test -d "$2"' _ "$ROOT/scripts/lib.sh" "$L"
+lock_drop "$L"
+mkdir "$L"; printf 'x\n' > "$L/owner"; chmod 000 "$L/owner"
+eq "an unreadable owner file prints no error" "" "$(bash -c '. "$1"; _lock_owner "$2"; _lock_stale "$2"' _ "$ROOT/scripts/lib.sh" "$L" 2>&1 >/dev/null)"
+chmod 600 "$L/owner"; rm -rf "$L"
+# Many writers, some of them waiting on stale locks: every increment lands once.
+mkdir "$L"; printf '999999.1 0 x\n' > "$L/owner"; echo 0 > "$LK/n"
+for i in $(seq 1 12); do bash -c '. "$1"; for k in 1 2 3; do lock_take "$2"; n=$(cat "$3"); echo $((n+1)) > "$3"; lock_drop "$2"; done' _ "$ROOT/scripts/lib.sh" "$L" "$LK/n" & done; wait
+eq "contended writers over a stale lock count exactly" 36 "$(cat "$LK/n")"
 rm -rf "$LK"
 
 # The hash helper gives the same digest with either tool.

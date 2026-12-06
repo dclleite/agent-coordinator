@@ -171,10 +171,10 @@ sha256() {
 # The wait is bounded (LOCK_WAIT_SEC). A lock whose owner process is gone (by id and start time) is taken over;
 # a live owner keeps it however long it holds. lock_drop removes only a lock this process holds.
 _LOCK_ME="$$.$RANDOM$RANDOM"
-_lock_owner() { local t=""; [ -f "$1/owner" ] && read -r t _ < "$1/owner" 2>/dev/null; echo "$t"; }
+_lock_owner() { local t=""; [ -f "$1/owner" ] && { read -r t _ < "$1/owner"; } 2>/dev/null; echo "$t"; }
 _lock_stale() {
   local t="" when="" start="" pid now
-  [ -f "$1/owner" ] && read -r t when start < "$1/owner" 2>/dev/null
+  [ -f "$1/owner" ] && { read -r t when start < "$1/owner"; } 2>/dev/null
   pid=${t%%.*}
   case "$pid" in
     # No owner written yet: only a writer that died between mkdir and the write leaves it, so wait a minute.
@@ -184,17 +184,23 @@ _lock_stale() {
   [ -z "$now" ] && return 0
   [ -n "$start" ] && [ "$now" != "$start" ]
 }
+# _lock_break <lock>: removes a stale lock, one waiter at a time. Without the break file a second waiter
+# that judged the same lock stale could remove the lock the first has just retaken.
+_lock_break() {
+  local b=$1.break
+  # Only a breaker that died between its two lines leaves the file behind.
+  [ -z "$(find "$b" -maxdepth 0 -mmin +1 2>/dev/null)" ] || rm -f "$b"
+  ( set -C; : > "$b" ) 2>/dev/null || return 1
+  if [ -d "$1" ] && _lock_stale "$1"; then rm -rf "$1"; fi
+  rm -f "$b"
+}
 lock_take() {
-  local l=$1 i=0 max seen
+  local l=$1 i=0 max
   max=$(( ${LOCK_WAIT_SEC:-30} * 10 ))
   # mkdir alone is not the claim: uutils mkdir (Ubuntu 26.04) can report success to two racing callers.
   # The owner file, created with noclobber, is: only one writer creates it.
   until mkdir "$l" 2>/dev/null && ( set -C; printf '%s %s %s\n' "$_LOCK_ME" "$(date +%s)" "$(proc_start $$)" > "$l/owner" ) 2>/dev/null; do
-    if [ -d "$l" ] && _lock_stale "$l"; then
-      # Read the owner again just before removing, so a lock another waiter has just taken over is kept.
-      seen=$(_lock_owner "$l")
-      if _lock_stale "$l" && [ "$(_lock_owner "$l")" = "$seen" ]; then rm -rf "$l"; continue; fi
-    fi
+    if [ -d "$l" ] && _lock_stale "$l" && _lock_break "$l"; then continue; fi
     i=$((i + 1)); [ "$i" -lt "$max" ] || die 1 "busy: $l is held by another writer"
     sleep 0.1
   done
