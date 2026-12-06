@@ -77,6 +77,9 @@ eq "the panel lists the open tasks of both roots" "company/ACME-1-api personal/b
 unset COORD_DATA COORD_LOCAL_DATA
 printf '%s\n' "$H" > "$L/data-root"
 eq "the pointer names the data root" "$H"$'\n'"$L" "$($S/data-root.sh)"
+fails 2 "COORD_DATA alone while a pointer exists stops" env COORD_DATA=$H $R check codex "$FIX"
+ok "the stop says to set both" sh -c "COORD_DATA='$H' '$R' check codex '$FIX' 2>&1 | grep -q 'without COORD_LOCAL_DATA'"
+eq "COORD_DATA with COORD_LOCAL_DATA still reads both" "$H"$'\n'"$L" "$(COORD_DATA=$H COORD_LOCAL_DATA=$L $S/data-root.sh)"
 ok "codex in the folder through the pointer" $R check codex "$FIX"
 printf '%s\n' "$_TMPROOT/gone" > "$L/data-root"
 fails 2 "a missing data root stops scripts" $S/data-root.sh

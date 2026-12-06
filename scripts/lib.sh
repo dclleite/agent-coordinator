@@ -6,13 +6,16 @@ die() { local code=$1; shift; echo "$*" >&2; exit "$code"; }
 # LOCAL_DATA is the folder's own .private, which git ignores; a git worktree shares the main checkout's.
 # DATA is the data root: LOCAL_DATA, or the folder .private/data-root names (scripts/data-root.sh).
 # When they differ, LOCAL_DATA keeps only the tasks of scopes open to personal accounts, and DATA all the rest.
-# COORD_DATA (and COORD_LOCAL_DATA) override both; the pointer is then not read.
+# COORD_DATA and COORD_LOCAL_DATA override both; the pointer is then not read, and COORD_DATA alone is refused when it exists.
 LOCAL_DATA=$ROOT/.private
 if [ ! -d "$LOCAL_DATA" ]; then
   _common=$(cd "$ROOT" 2>/dev/null && git rev-parse --git-common-dir 2>/dev/null) || _common=""
   case "$_common" in /*/.git) [ -d "${_common%/.git}/.private" ] && LOCAL_DATA=${_common%/.git}/.private ;; esac
 fi
 if [ -n "${COORD_DATA:-}" ]; then
+  # Alone, it would read one place and hide the other's tasks from every reader.
+  [ -n "${COORD_LOCAL_DATA:-}" ] || [ ! -f "$LOCAL_DATA/data-root" ] ||
+    die 2 "COORD_DATA is set without COORD_LOCAL_DATA while $LOCAL_DATA/data-root names the data root: unset COORD_DATA, or set both"
   DATA=$COORD_DATA; LOCAL_DATA=${COORD_LOCAL_DATA:-$COORD_DATA}
 elif [ -f "$LOCAL_DATA/data-root" ]; then
   DATA=; read -r DATA < "$LOCAL_DATA/data-root" || true
