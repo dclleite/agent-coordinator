@@ -12,6 +12,7 @@ while IFS= read -r line; do
   if [ -z "$repo" ] || [ -z "$wt" ]; then
     echo "kept: malformed row"; kept=$((kept+1)); printf '%s\n' "$line" >> "$left"; continue
   fi
+  repo=$(cleanup_repo "$repo")
   if protected "$wt"; then
     echo "kept $wt: protected by a service"; kept=$((kept+1)); printf '%s\n' "$line" >> "$left"; continue
   fi

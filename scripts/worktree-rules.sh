@@ -4,6 +4,14 @@
 
 PROTECTED=$("$SCRIPTS/service.sh" protected paths 2>/dev/null) || PROTECTED=""
 
+# An agent can record a linked checkout as its repository. Use Git's first entry, the main checkout,
+# so removal and queued retries run from a path that does not disappear when the worktree is removed.
+cleanup_repo() {
+  local main
+  main=$(git -C "$1" worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')
+  printf '%s\n' "${main:-$1}"
+}
+
 protected() {
   local e er p real; real=$(physical "$1")
   while IFS= read -r e; do

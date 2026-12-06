@@ -13,6 +13,7 @@ while IFS= read -r line; do
   split_row "$line"; repo=${F5:-} wt=${F6:-} sha=${F9:-}
   [ "$wt" != "-" ] || continue
   if [ -z "$repo" ] || [ -z "$wt" ]; then echo "kept: malformed row in agents.tsv"; kept=$((kept+1)); continue; fi
+  repo=$(cleanup_repo "$repo")
   if reason=$(keep_reason "$repo" "$wt" "$1"); then echo "kept $wt: $reason"; kept=$((kept+1)); continue; fi
   if ! reason=$(worktree_removable "$repo" "$wt" "$sha"); then
     echo "kept $wt: $reason"; kept=$((kept+1)); continue

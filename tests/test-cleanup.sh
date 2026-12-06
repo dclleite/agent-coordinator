@@ -36,6 +36,7 @@ eq "the batch closes the record of what it removed" "" "$(awk -F'\t' '$2 ~ /wt-q
 M=$($S/task-new.sh personal - m "M")
 $S/agent-add.sh "$M" worker claude claude-opus-5-5 medium "$X/repo" "$X/repo" main thr_main
 eq "main checkout kept" "kept $X/repo: the main checkout" "$($S/worktree-cleanup.sh "$M" | head -1)"
+$S/task-set.sh "$M" status closed >/dev/null
 # A queue row with an empty column is kept as malformed, never shifted into the wrong column.
 printf '\t%s\t-\n' "$X/repo/.claude/worktrees/wt-dirty" > "$COORD_DATA/tasks/cleanup-pending.tsv"
 eq "malformed row kept" "removed=0 queued=0 kept=1" "$($S/cleanup-pending.sh | tail -1)"
@@ -84,10 +85,17 @@ $S/agent-add.sh "$C" worker claude claude-opus-5-5 medium "$X/repo" "$WT/closed"
 $S/task-set.sh "$C" status closed >/dev/null
 printf '# folders this coordinator makes worktrees in\n%s/\n' "$X/roots" > "$COORD_DATA/config/worktree-roots.txt"
 mkdir -p "$X/home"; git worktree add -q "$X/home/cw" -b cw 2>/dev/null; on_remote cw
-$S/agent-add.sh "$A" worker claude claude-opus-5-5 medium "$X/repo" "$X/home/cw" cw thr_acw; made "$A" "$X/home/cw"
+$S/agent-add.sh "$A" worker claude claude-opus-5-5 medium "$X/home/cw" "$X/home/cw" cw thr_acw; made "$A" "$X/home/cw"
 printf 'COORD_WORKTREES=%s\n' "$X/home" > "$COORD_DATA/config/worktrees.conf"
+# Some agents record their linked checkout in the repository column. It still identifies the main checkout.
+M=$($S/task-new.sh personal - linkedrepo "Linked repo")
+$S/agent-add.sh "$M" worker claude claude-opus-5-5 medium "$X/home/cw" "$X/repo" main thr_linkedrepo
+made "$M" "$X/repo"
+eq "main checkout kept when repo column names a linked worktree" "kept $X/repo: the main checkout" "$($S/worktree-cleanup.sh "$M" | head -1)"
+ok "main checkout remains intact" git -C "$X/repo" rev-parse --verify HEAD
 OUT=$($S/worktree-cleanup.sh "$A")
 fails 1 "a folder under COORD_WORKTREES is the coordinator's" test -d "$X/home/cw"
+eq "external worktree resource is closed" "" "$(awk -F'\t' '$2 ~ /home\/cw$/ && $5=="-"' "$A/resources.tsv")"
 rm -f "$COORD_DATA/config/worktrees.conf"
 ok "shared worktree kept" test -f "$WT/shared/.env"
 ok "the other task is named" grep -qF "kept $WT/shared: recorded by another open task: personal/b" <<< "$OUT"
@@ -104,12 +112,14 @@ ok "batch names the location rule" grep -qF "kept $X/mine: not in a worktrees fo
 ok "batch names the other task" grep -qF "kept $WT/shared: recorded by another open task: personal/b" <<< "$OUT"
 # A removal git refuses (a locked worktree) is queued with the task that recorded it.
 git worktree add -q "$WT/locked" -b locked 2>/dev/null; on_remote locked; git worktree lock "$WT/locked"
-L=$($S/task-new.sh personal - locked "Locked"); $S/agent-add.sh "$L" worker claude claude-opus-5-5 medium "$X/repo" "$WT/locked" locked thr_l
+L=$($S/task-new.sh personal - locked "Locked"); $S/agent-add.sh "$L" worker claude claude-opus-5-5 medium "$WT/locked" "$WT/locked" locked thr_l
 made "$L" "$WT/locked"
 : > "$COORD_DATA/tasks/cleanup-pending.tsv"
 ok "locked worktree queued" grep -q "^queued $WT/locked: " <<< "$($S/worktree-cleanup.sh "$L")"
 eq "queue row names its task" "$(printf '%s\t%s\t-\ttasks/personal/locked' "$X/repo" "$WT/locked")" "$(cat "$COORD_DATA/tasks/cleanup-pending.tsv")"
 git worktree unlock "$WT/locked"
+eq "unlocked worktree removed on retry" "removed=1 queued=0 kept=0" "$($S/cleanup-pending.sh | tail -1)"
+ok "unlocked worktree gone" test ! -d "$WT/locked"
 # A worktree the developer made in the same folder, recorded by a task but never recorded as made: kept, with its files.
 git worktree add -q "$WT/devown" -b devown 2>/dev/null
 printf '.env\n' > "$WT/devown/.gitignore"; git -C "$WT/devown" add .gitignore; git -C "$WT/devown" commit -q -m ignore
