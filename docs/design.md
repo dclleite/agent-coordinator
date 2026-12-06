@@ -22,7 +22,7 @@ It records each request and hands it, unchanged, to the agent that will do the t
 4. **Durable context.** Every task leaves handoff files a later session can search.
 5. **End-to-end delivery.** Code, agent review, fixes, demo, merge request, announcement, reviewers, review comments, merge, cleanup.
 6. **A healthy machine.** Everything started is recorded and stopped; disk, memory and resources are read before every launch.
-7. **Any provider, any runtime.** Adding an agent program or a local model is rows in three tables; adding a runtime is one runtime file.
+7. **Any provider, any runtime.** Adding an agent program, a second account of one, or a local model is rows in three tables; adding a runtime is one runtime file.
 8. **A public, restorable tool.** The repository is public and holds no company or personal data; a clone plus `scripts/setup.sh` gives a working coordinator.
 
 ## Non-goals
@@ -99,8 +99,18 @@ Long waits belong to the agent that owns them: a sub-coordinator owns the wait o
 
 ## Routing and models
 
-`route.sh pick` chooses the provider for a task: the one routed to the repository when the boundary allows it, else the one routed to the task's scope, else the first provider the scope accepts.
-The model and effort come from the tier (`config/models.tsv`, overridden by `.private/config/models.tsv`).
+`route.sh candidates <task-dir> [<repo>]` lists every provider that may run an agent of the task there: it passes the boundary for the path and the task, something can start it, and it has a model.
+`route.sh pick` is the default among them: the one routed to the repository when the boundary allows it, else the one routed to the task's scope, else the first provider the scope accepts. `dispatch.sh` uses it for the sub-coordinator.
+A sub-coordinator chooses its workers among the candidates: with more than one, the builder and the reviewer run on different providers, and an open design question may go to two providers to compare; each choice is a ledger line with its reason.
+
+A provider is an account, not a program: a row of `providers.tsv` is keyed by the runtime's instance id (two logins of one program are two rows), and its `driver` column names the program.
+`providers.sh detect --write` adds the programs installed here; `providers.sh import` adds the runtime's instances from `runtime.tsv`, a list the agent writes from the runtime (`runtimes/t3.md`). Both add rows with account `unknown` and never change an account.
+
+The coordinator's folder (its main checkout, `.private/`, and its worktrees under the checkout) accepts only the kinds every scope with records accepts, so a personal account never reads company records there.
+A worktree of the coordinator's repository outside that folder holds only tracked, public files: the routing table decides there, like any other path. Its home is `COORD_WORKTREES` in `.private/config/worktrees.conf` (`route.sh worktree-home`).
+
+The model and effort come from the tier (`config/models.tsv`, overridden by `.private/config/models.tsv`). An instance with no rows of its own uses its driver's.
+A model written `latest:<glob>` follows the newest release: the highest version in the runtime's catalog (`runtime.tsv`) that the glob matches, with the row's pinned id, and a warning, when there is no catalog or no match.
 
 | Tier | Chosen by | When |
 |---|---|---|

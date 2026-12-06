@@ -12,7 +12,8 @@ The documentation is newer than the installed build, so where the two disagree t
 | The orchestration tools reach the coordinator thread. | They answer: capabilities, project list and thread list were called. |
 | The coordinator writes outside its own folder. | Created and removed a file in the parent folder and in the home folder. |
 | Both providers can run child tasks, across providers. | `canRunChildTask` and `canRunCrossProviderChildTask` are true for Claude and Codex. |
-| Every model id in `config/models.tsv` exists in the catalog. | Listed by `orchestrator_capabilities`. |
+| Every model id in `config/models.tsv` exists in the catalog. | Listed by `orchestrator_capabilities`; on 2026-12-06 the `latest:` families resolved to `claude-opus-5-5` and `gpt-6.2-sol`, the pinned ids. |
+| A provider is an instance with a driver. | `orchestrator_capabilities` lists `providerInstanceId` and `driverKind` per provider (`claudeAgent`/`claudeAgent`, `codex`/`codex`), disabled instances included with a constraint; `runtime.tsv` copies that list. |
 | Effort is an option with a provider-specific name. | `effort` for Claude, `reasoningEffort` for Codex. |
 | The Codex default effort is not always medium. | The default-tier model reports `default: low`. |
 | A delegated task runs only in the launching thread's project. | `delegate_task` with another project's `target.projectId` is refused with `invalid_request` (trial A3, again at the sub-coordinator level). |

@@ -405,9 +405,9 @@ for r in "fakeauto b1" "fakeauto b2" "fakebox c1" "nostop n1" "deaf d1" "fakeaut
 $S/resource-add.sh "$A" fakeauto a1 >/dev/null
 E=$($S/task-new.sh personal ACME-5 echo "Echo task"); $S/resource-add.sh "$E" deaf e1 >/dev/null; $S/resource-add.sh "$E" nostop n1 >/dev/null
 # Service loops on delta: two rows whose threads the binding names, beside one agent of the task's own.
-$S/agent-add.sh "$D" worker codex gpt-6.1-sol medium "$PE/app" - - thr_d >/dev/null
-$S/agent-add.sh "$D" worker codex gpt-6.1-sol medium "$PE/app" - - thr_loop1 >/dev/null
-$S/agent-add.sh "$D" worker codex gpt-6.1-sol medium "$PE/app" - - thr_loop2 >/dev/null; $S/agent-set.sh "$D" thr_loop2 state waiting >/dev/null
+$S/agent-add.sh "$D" worker codex gpt-6.2-sol medium "$PE/app" - - thr_d >/dev/null
+$S/agent-add.sh "$D" worker codex gpt-6.2-sol medium "$PE/app" - - thr_loop1 >/dev/null
+$S/agent-add.sh "$D" worker codex gpt-6.2-sol medium "$PE/app" - - thr_loop2 >/dev/null; $S/agent-set.sh "$D" thr_loop2 state waiting >/dev/null
 sleep 1.1; rm -f "$FK"/calls.*
 req GET /api/actions -H "X-Panel-Token: $(tok)" >/dev/null; cp "$W/body" "$W/actions"
 eq "one listing per kind per refresh, not one per task" 1 "$(wc -l < "$FK/calls.fakeauto" | tr -d ' ')"
@@ -441,7 +441,7 @@ hold_ids() { req GET /api/actions -H "X-Panel-Token: $(tok)" >/dev/null; cp "$W/
   pick '" ".join(a["id"] for t in j["tasks"] if t["task"]=="'"$1"'" for a in t["actions"] if a["id"].startswith("hold"))'; }
 $S/task-set.sh "$D" stage build
 eq "build with no branch and no merge request: no block" "" "$(hold_ids personal/ACME-4-delta)"
-$S/agent-add.sh "$D" worker codex gpt-6.1-sol medium "$PE/app" - feature-x thr_b >/dev/null
+$S/agent-add.sh "$D" worker codex gpt-6.2-sol medium "$PE/app" - feature-x thr_b >/dev/null
 eq "build with a branch: block" hold-on "$(hold_ids personal/ACME-4-delta)"
 for st in review demo developer-review ship; do $S/task-set.sh "$D" stage "$st"; eq "$st with a branch: block" hold-on "$(hold_ids personal/ACME-4-delta)"; done
 for st in intake align watch cleanup; do $S/task-set.sh "$D" stage "$st"; eq "$st with a branch: no block" "" "$(hold_ids personal/ACME-4-delta)"; done

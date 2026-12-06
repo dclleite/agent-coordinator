@@ -8,7 +8,7 @@ Scripts are under `scripts/` of the coordinator's folder, where you run.
 The order matters: each step reads what the one before produced.
 
 1. Health: `scripts/health.sh`. Stop on exit 1. At most four workers running at once.
-2. Provider: `scripts/route.sh pick <task-dir> <repo>`; it already checks the repository and the task's scope, and a refusal is final. Model and effort: `scripts/model.sh <provider> default`.
+2. Provider: `scripts/route.sh candidates <task-dir> <repo>` lists every provider that may run there, the default first; it already checks the repository and the task's scope, and a refusal is final. With more than one, the builder and the reviewer run on different providers, and an open design question may go to two of them to compare; otherwise take the first. Write each choice first: `scripts/ledger.sh <task-dir> decision "<role> on <provider>: <reason>"`. Model and effort: `scripts/model.sh <provider> default`.
 3. Context: a file starting from `roles/worker.md`, filled in. Name `ticket.md` and `contract.md` by path when they exist.
 4. Brief: `COORD_SENDER="the sub-coordinator" scripts/brief-build.sh --for <provider> <task-dir> <context-file> > <task-dir>/briefs/<NN>-<role>.md`, then `scripts/brief-check.sh <task-dir> <brief-file>`. `questions.md` is added by the script; do not paste it.
 5. Launch asynchronously in the target repository, in the worker's own worktree, with the provider, model and effort from step 2, the narrowest permission mode the work allows, and a title `<KEY> · <role> · <repo name>`. The launch message is: `Your brief is the file <absolute path>. Read it whole before anything else, run <coordinator>/scripts/brief-check.sh <task-dir> <that file> and stop if it fails, then do what it says.`
@@ -18,6 +18,7 @@ The order matters: each step reads what the one before produced.
 
 Two agents never share a checkout, nobody works in a repository's main checkout, and two workers never change the same files at the same time.
 The worktree is created before the launch under `<repo>/.claude/worktrees/<name>` (with the repository's own script where its instructions name one) and the worker is bound to it, or the worker creates its own and reports the path.
+A worker that changes the coordinator's own repository works under `scripts/route.sh worktree-home` instead, and that worktree path is its `<repo>` for steps 2 and 6: one under the coordinator's folder is guarded as the folder, so it refuses a personal account while company records exist.
 Confirm the path with `git -C <repo> worktree list`, then `scripts/agent-set.sh <task-dir> <thread-id> worktree <path>` and `… branch <name>`. A worktree nobody recorded is invisible to cleanup. Whoever creates it also runs `scripts/resource-add.sh <task-dir> worktrees <path>`: cleanup removes only a worktree recorded as made.
 
 ## Order of work

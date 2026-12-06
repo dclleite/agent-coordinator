@@ -31,7 +31,7 @@ ok "codex in the coordinator folder with only personal records" $R check codex "
 ok "codex for a personal task" $R check-task codex "$P"
 D=$($S/task-new.sh company ACME-1 api "API")
 fails 1 "codex refused for a company task" $R check-task codex "$D"
-fails 1 "codex refused for a company task even in a personal repo" $S/agent-add.sh "$D" worker codex gpt-6.1-sol medium "$PE/app" - - thr_1
+fails 1 "codex refused for a company task even in a personal repo" $S/agent-add.sh "$D" worker codex gpt-6.2-sol medium "$PE/app" - - thr_1
 fails 1 "codex refused in the coordinator folder while a company record exists" $R check codex "$FIX/scripts"
 fails 1 "the data folder counts as the coordinator's" $R check codex "$COORD_DATA/tasks"
 ok "claude allowed in the coordinator folder" $R check claude "$FIX"
@@ -115,6 +115,38 @@ fails 1 "a path inside free text is found" $R check-task codex "$P2"
 $S/task-set.sh "$P2" repositories "<company-repo>, $PE/app"
 ok "names that are not paths are ignored" $R check-task codex "$P2"
 
+# candidates: every provider that passes, the routed one first; only providers something can start, with a model.
+printf 'claude\tcompany\tclaudeAgent\t-\t-\t-\ncodex\tpersonal\tcodex\t-\t-\t-\nlocalmodel\tlocal\t-\t-\t-\t-\n' > "$COORD_DATA/config/providers.tsv"
+eq "candidates: personal task, personal repo" "codex claude" "$($R candidates "$P2" "$PE/app" 2>/dev/null | tr '\n' ' ' | sed 's/ $//')"
+$S/task-set.sh "$P2" repositories "$PE/app"
+eq "candidates: personal task, personal repo" "codex claude" "$($R candidates "$P2" "$PE/app" | tr '\n' ' ' | sed 's/ $//')"
+D2=$($S/task-new.sh company ACME-2 web "Web")
+eq "candidates: company task, company repo" claude "$($R candidates "$D2" "$CO/team/service")"
+eq "candidates: company task in a personal repo: still only claude" claude "$($R candidates "$D2" "$PE/app")"
+eq "candidates: personal task in the coordinator folder while a company record exists" claude "$($R candidates "$P2")"
+eq "pick is the first candidate" "$($R pick "$P2" "$PE/app")" "$($R candidates "$P2" "$PE/app" | head -1)"
+printf 'codex\tc\tdisabled\t-\t-\n' > "$COORD_DATA/config/runtime.tsv"
+eq "candidates: an instance the runtime disabled is left out" claude "$($R candidates "$P2" "$PE/app")"
+rm "$COORD_DATA/config/runtime.tsv"
+printf 'claude\tcompany\tclaudeAgent\t-\t-\t-\ncodex\tpersonal\t-\t-\t-\t-\nnomodel\tpersonal\tnm\t-\t-\t-\n' > "$COORD_DATA/config/providers.tsv"
+eq "candidates: nothing can start it, or no model: left out" claude "$($R candidates "$P2" "$PE/app")"
+rm -r "$D2"
+printf 'claude\tcompany\t-\t-\t-\t-\ncodex\tpersonal\t-\t-\t-\t-\nlocalmodel\tlocal\t-\t-\t-\t-\n' > "$COORD_DATA/config/providers.tsv"
+fails 1 "candidates: none passes" $R candidates "$P2" "$PE/app"
+fails 2 "candidates usage" $R candidates
+
+# worktree-home: the configured folder, never inside the coordinator's folder.
+fails 2 "worktree-home: not configured" $R worktree-home
+printf 'COORD_WORKTREES=%s/wts\n' "$X" > "$COORD_DATA/config/worktrees.conf"
+eq "worktree-home: the configured folder" "$X/wts" "$($R worktree-home)"
+printf 'COORD_WORKTREES=~/wts\n' > "$COORD_DATA/config/worktrees.conf"
+eq "worktree-home: under ~" "$X/wts" "$(HOME=$X $R worktree-home)"
+printf 'COORD_WORKTREES=%s/.claude/worktrees\n' "$FIX" > "$COORD_DATA/config/worktrees.conf"
+fails 1 "worktree-home: inside the coordinator's folder is refused" $R worktree-home
+printf 'COORD_WORKTREES=wts\n' > "$COORD_DATA/config/worktrees.conf"
+fails 2 "worktree-home: a relative path is refused" $R worktree-home
+rm "$COORD_DATA/config/worktrees.conf"
+
 # The coordinator's folder, reached from a worktree of it.
 if git --version >/dev/null 2>&1; then
   M=$_TMPROOT/main; mkdir -p "$M/scripts" "$M/.private/tasks/company/t1" "$M/.private/config"
@@ -129,7 +161,23 @@ if git --version >/dev/null 2>&1; then
   eq "the worktree reads the main data" company "$(fromwt $R scope "$CO")"
   fails 1 "from a worktree: the main checkout refuses codex" fromwt $R check codex "$M"
   fails 1 "from a worktree: the main scripts refuse codex" fromwt $R check codex "$M/scripts"
-  fails 1 "from a worktree: another worktree refuses codex" fromwt $R check codex "$_TMPROOT/w2"
+  # A worktree outside the main checkout holds only public files: the routing table decides there.
+  ok "from a worktree: a worktree outside the folder accepts codex" fromwt $R check codex "$_TMPROOT/w2"
+  ok "from the main checkout: a worktree outside the folder accepts codex" env COORD_ROOT=$M COORD_DATA=$M/.private $R check codex "$_TMPROOT/w2"
+  fromw2() { env -u COORD_DATA COORD_ROOT=$_TMPROOT/w2 "$@"; }
+  ok "run from the outside worktree: it accepts codex" fromw2 $R check codex "$_TMPROOT/w2/scripts"
+  fails 1 "run from the outside worktree: the main checkout still refuses codex" fromw2 $R check codex "$M/scripts"
+  fails 1 "run from the outside worktree: a worktree under the folder still refuses codex" fromw2 $R check codex "$W"
+  git -C "$M" worktree add -q "$_TMPROOT/w3" >/dev/null 2>&1; mkdir "$_TMPROOT/w3/.private"
+  fails 1 "a worktree outside the folder that holds a .private refuses codex" fromwt $R check codex "$_TMPROOT/w3"
+  printf 'personal\tpersonal,company,local\ncompany\tcompany\n' > "$M/.private/config/scopes.tsv"
+  printf 'claude\tcompany\tclaudeAgent\t-\t-\t-\ncodex\tpersonal\tcodex\t-\t-\t-\n' > "$M/.private/config/providers.tsv"
+  mkdir -p "$M/.private/tasks/personal/p1"; printf -- '---\nscope: personal\n---\n' > "$M/.private/tasks/personal/p1/task.md"
+  : > "$M/.private/tasks/personal/p1/request.md"
+  eq "candidates: personal task, outside worktree: codex first, then claude" "codex claude" \
+    "$(fromwt $R candidates "$M/.private/tasks/personal/p1" "$_TMPROOT/w2" 2>/dev/null | tr '\n' ' ' | sed 's/ $//')"
+  eq "candidates: personal task, worktree under the folder: claude only" claude \
+    "$(fromwt $R candidates "$M/.private/tasks/personal/p1" "$W" 2>/dev/null)"
   fails 1 "from the main checkout: a worktree refuses codex" env COORD_ROOT=$M COORD_DATA=$M/.private $R check codex "$W"
   ok "from a worktree: a personal repo still passes" fromwt $R check codex "$PE/app"
   rm -f "$M/.private/tasks/company/t1/task.md"

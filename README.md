@@ -110,11 +110,13 @@ Start a terminal coordinator with `COORD_ROLE=coordinator` so the guard checks t
 
 ## Providers and models
 
-Each agent CLI is a provider: a row in `.private/config/providers.tsv` with its account kind (`company`, `personal` or `local`), its runtime id, its effort option and a headless launch template.
-`scripts/providers.sh detect --write` proposes rows for what is installed; it never decides the account.
+Each account of an agent program is a provider: a row in `.private/config/providers.tsv` with its account kind (`company`, `personal` or `local`), its runtime instance id, its effort option, a headless launch template and its driver (the program).
+`scripts/providers.sh detect --write` proposes rows for what is installed, and `scripts/providers.sh import` for the runtime's own instances (two logins of one program are two rows); neither decides the account.
+`scripts/route.sh candidates` lists every provider a task may use at a path, so non-company work can spread across providers.
 A folder's scope (`.private/config/scopes.tsv`) lists the account kinds it accepts, and `scripts/route.sh` refuses any other: a provider nobody classified counts as `personal`, so it never enters a company folder by omission.
 
 Models come in tiers (`config/models.tsv`, overridden by `.private/config/models.tsv`): agents start on `default`, may take `escalated` with a reason in the ledger, and use `planning`, or any other tier, only on your explicit word.
+A tier may name a family (`latest:gpt-*-sol`) instead of a model: it follows the newest release in the runtime's catalog, with a pinned fallback.
 Recording an agent refuses a model that matches none of those, and `status.sh --live` flags a running thread whose model differs from its record.
 A local model is a provider of kind `local`; a loaded model holds memory, so treat it as a resource with an unload command.
 

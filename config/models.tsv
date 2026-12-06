@@ -1,7 +1,8 @@
-# provider	tier	model	effort	[untuned]. An agent picks default, or escalated with its reason in the ledger; any other tier only on the developer's explicit word for that launch.
-claude	default	claude-opus-5-5	medium
-claude	escalated	claude-opus-5-5	high
+# provider	tier	model	effort	[untuned|-]	[pinned]. An agent picks default, or escalated with its reason in the ledger; any other tier only on the developer's explicit word for that launch.
+# provider is a providers.tsv id or a driver: an id with no rows uses its driver's. latest:<glob> follows the highest version the runtime's catalog offers; pinned is used, with a warning, when the catalog has no match.
+claude	default	latest:claude-opus-*	medium	-	claude-opus-5-5
+claude	escalated	latest:claude-opus-*	high	-	claude-opus-5-5
 claude	planning	claude-fable-5-2	medium
-codex	default	gpt-6.1-sol	medium
-codex	escalated	gpt-6.1-sol	high
+codex	default	latest:gpt-*-sol	medium	-	gpt-6.2-sol
+codex	escalated	latest:gpt-*-sol	high	-	gpt-6.2-sol
 codex	planning	gpt-6-astra	low

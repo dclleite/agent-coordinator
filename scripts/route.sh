@@ -1,9 +1,11 @@
 #!/bin/bash
-# route.sh provider|scope <path> | check <provider> <path> | check-task <provider> <task-dir> | pick <task-dir> [<repo>]
+# route.sh provider|scope <path> | check <provider> <path> | check-task <provider> <task-dir>
+#          | pick <task-dir> [<repo>] | candidates <task-dir> [<repo>] | worktree-home
 set -u
 . "$(dirname "$0")/lib.sh"
 ROUTING=$DATA/config/routing.tsv
 PROVIDERS=$DATA/config/providers.tsv
+CATALOG=$DATA/config/runtime.tsv
 SCOPES=$DATA/config/scopes.tsv
 [ -f "$ROUTING" ] || die 2 "no routing table: copy config/routing.example.tsv to $ROUTING and set your paths"
 
@@ -84,19 +86,40 @@ intersect() {
   echo "$out"
 }
 
-# The coordinator's folders: ROOT, DATA, the main checkout of either and every worktree of it,
-# so a script run from a worktree still guards the main checkout and the other worktrees.
+# The coordinator's folders: DATA, the main checkout of ROOT and of DATA, and every worktree of it that lies
+# under that checkout or under DATA or holds a .private, so a script run from a worktree still guards the rest.
+# A worktree elsewhere with no .private holds only tracked, public files: the routing table decides there.
 coord_bases() {
-  local d common main
-  printf '%s\n' "$ROOT" "$DATA"
-  command -v git >/dev/null 2>&1 || return 0
-  for d in "$ROOT" "$DATA"; do
-    common=$(cd "$d" 2>/dev/null && common=$(git rev-parse --git-common-dir 2>/dev/null) && cd "$common" && pwd -P) || continue
-    [ "$(basename "$common")" = .git ] || continue
-    main=$(dirname "$common")
-    echo "$main"
-    git -C "$main" worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p'
-  done
+  local d common main wt free=0
+  printf '%s\n' "$DATA"
+  if command -v git >/dev/null 2>&1; then
+    for d in "$ROOT" "$DATA"; do
+      common=$(cd "$d" 2>/dev/null && common=$(git rev-parse --git-common-dir 2>/dev/null) && cd "$common" && pwd -P) || continue
+      [ "$(basename "$common")" = .git ] || continue
+      main=$(dirname "$common")
+      echo "$main"
+      while IFS= read -r wt; do
+        if outside_worktree "$main" "$wt"; then
+          [ "$(lower "$(physical "$wt")")" != "$(lower "$(physical "$ROOT")")" ] || free=1
+          continue
+        fi
+        echo "$wt"
+      done < <(git -C "$main" worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p')
+    done
+  fi
+  [ "$free" = 1 ] || echo "$ROOT"
+}
+
+lower() { printf '%s' "$1" | tr 'A-Z' 'a-z'; }
+
+# outside_worktree <main-checkout> <worktree>: a worktree outside the main checkout and DATA, with no .private.
+outside_worktree() {
+  local w m d
+  w=$(lower "$(physical "$2")"); m=$(lower "$(physical "$1")"); d=$(lower "$(physical "$DATA")")
+  [ -n "$w" ] && [ -n "$m" ] && [ "$w" != "$m" ] || return 1
+  case "$w/" in "$m"/*) return 1 ;; esac
+  [ -z "$d" ] || case "$w/" in "$d"/*) return 1 ;; esac
+  [ ! -e "$2/.private" ] && [ ! -L "$2/.private" ]
 }
 
 inside() {
@@ -178,6 +201,7 @@ check_task() {
 
 passes() { (check_path "$1" "$2") 2>/dev/null && (check_task "$1" "$3") 2>/dev/null; }
 
+# The default provider among the candidates: the repository's routed one, else the scope's, else the first that passes.
 pick() {
   local dir=$1 repo=${2:-} s p real
   s=$(task_scope "$dir") || exit $?
@@ -195,8 +219,45 @@ pick() {
   die 1 "no provider may run a $s task from the coordinator's folder: set account kinds in $PROVIDERS and $SCOPES"
 }
 
+# usable <provider>: something can start it (a runtime instance the catalog does not mark disabled, or a launch
+# template) and model.sh has a default model for it.
+usable() {
+  local inst tpl
+  inst=$(P=$1 awk -F'\t' '$1==ENVIRON["P"] { print $3; exit }' "$PROVIDERS")
+  tpl=$(P=$1 awk -F'\t' '$1==ENVIRON["P"] { print $6; exit }' "$PROVIDERS")
+  if [ -n "$inst" ] && [ "$inst" != - ] && [ -f "$CATALOG" ] &&
+    I=$inst awk -F'\t' '$1==ENVIRON["I"] && $3=="disabled" { f=1 } END { exit !f }' "$CATALOG"; then return 1; fi
+  { [ -n "$inst" ] && [ "$inst" != - ]; } || { [ -n "$tpl" ] && [ "$tpl" != - ]; } || return 1
+  "$SCRIPTS/model.sh" "$1" default >/dev/null 2>&1
+}
+
+# Every provider that may run this task's agent at <repo> (the coordinator's folder when none), pick's first.
+candidates() {
+  local dir=$1 at=${2:-$ROOT} first="" p
+  task_scope "$dir" >/dev/null || exit $?
+  [ -f "$PROVIDERS" ] || die 1 "no providers table: $PROVIDERS"
+  first=$(pick "$dir" ${2:+"$2"} 2>/dev/null) || first=""
+  {
+    [ -z "$first" ] || echo "$first"
+    awk -F'\t' '$1!="" && $1!~/^#/ { print $1 }' "$PROVIDERS"
+  } | awk '!seen[$0]++' | while IFS= read -r p; do
+    if passes "$p" "$at" "$dir" && usable "$p"; then echo "$p"; fi
+  done
+}
+
+# The folder where worktrees of the coordinator's own repository go, from worktrees.conf; never the coordinator's folder.
+worktree_home() {
+  local f=$DATA/config/worktrees.conf v real
+  [ -f "$f" ] && v=$(awk -F= '$1=="COORD_WORKTREES" { v = substr($0, index($0, "=") + 1) } END { print v }' "$f") || v=""
+  [ -n "$v" ] || die 2 "no COORD_WORKTREES in $f: copy config/worktrees.example.conf there and set the folder"
+  case "$v" in "~") v=${HOME:-} ;; "~/"*) v=${HOME:-}/${v#"~/"} ;; /*) ;; *) die 2 "$f: COORD_WORKTREES must be an absolute path" ;; esac
+  real=$(resolve "$v") || die 2 "$f: cannot resolve '$v'"
+  ! inside "$real" || die 1 "refused: $real is inside the coordinator's folder; a worktree there is guarded as the coordinator's"
+  echo "$real"
+}
+
 cmd=${1:-}
-usage="usage: route.sh provider|scope <path> | check <provider> <path> | check-task <provider> <task-dir> | pick <task-dir> [<repo>]"
+usage="usage: route.sh provider|scope <path> | check <provider> <path> | check-task <provider> <task-dir> | pick|candidates <task-dir> [<repo>] | worktree-home"
 case "$cmd" in
   provider|scope)
     [ $# -eq 2 ] && [ -n "$2" ] || die 2 "usage: route.sh $cmd <path>"
@@ -212,5 +273,13 @@ case "$cmd" in
   pick)
     [ $# -ge 2 ] && [ $# -le 3 ] && [ -n "$2" ] || die 2 "usage: route.sh pick <task-dir> [<repo>]"
     pick "$2" "${3:-}" ;;
+  candidates)
+    [ $# -ge 2 ] && [ $# -le 3 ] && [ -n "$2" ] || die 2 "usage: route.sh candidates <task-dir> [<repo>]"
+    out=$(candidates "$2" "${3:-}") || exit $?
+    [ -n "$out" ] || die 1 "no provider may run this $(task_scope "$2") task there: set account kinds in $PROVIDERS and $SCOPES"
+    printf '%s\n' "$out" ;;
+  worktree-home)
+    [ $# -eq 1 ] || die 2 "usage: route.sh worktree-home"
+    worktree_home ;;
   *) die 2 "$usage" ;;
 esac

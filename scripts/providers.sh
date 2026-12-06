@@ -1,10 +1,13 @@
 #!/bin/bash
-# providers.sh list | account <provider> | detect [--write]
+# providers.sh list | account <provider> | detect [--write] | import [<file>]
+# A row is one account: its id, account kind, runtime instance, effort option, binary, launch template and driver
+# (the program: claude, codex, ...). import reads the runtime's own instance list (runtime.tsv, see runtimes/t3.md).
 # detect is read-only: it runs --version, --help and sign-in status commands, and asks local model
 # servers that already listen. It never starts a server, never loads a model, never prints an email.
 set -u
 . "$(dirname "$0")/lib.sh"
 TABLE=$DATA/config/providers.tsv
+CATALOG=$DATA/config/runtime.tsv
 APPS=${COORD_APPS_DIR:-/Applications}
 
 # name<TAB>binary names, for every agent program the probe knows.
@@ -38,12 +41,6 @@ template() { # <name> <quoted bin>
     grok) echo "cd {dir} && $2 -p \"\$(cat {brief})\" -m {model} --effort {effort}|--prompt --model --effort|" ;;
     *) echo "-||" ;;
   esac
-}
-
-# The id and effort option name T3 Code uses, when T3 Code is installed.
-t3_names() {
-  [ -d "$HOME/.t3" ] || { printf -- '-\t-'; return; }
-  case "$1" in claude) printf 'claudeAgent\teffort' ;; codex) printf 'codex\treasoningEffort' ;; *) printf -- '-\t-' ;; esac
 }
 
 # run_capped <seconds> <cmd...>: output of a command that gets no stdin and is killed past the limit.
@@ -118,7 +115,7 @@ detect() {
       done
     fi
     sign_in "$name" "$bin"
-    printf '%s\t%s\t%s\t%s\t%s\n' "$name" unknown "$(t3_names "$name")" "$bin" "$launch"
+    printf '%s\tunknown\t-\t-\t%s\t%s\t%s\n' "$name" "$bin" "$launch" "$name"
   done <<< "$AGENTS"
   probe_local
   local mem
@@ -146,11 +143,54 @@ merge() { # <detected rows file>
   local tmp; tmp=$(mktemp "$TABLE.XXXXXX") || die 1 "cannot write next to $TABLE"
   # An existing row keeps its account and every column already set; detect only fills the "-" ones.
   awk -F'\t' -v OFS='\t' 'NR==FNR { new[$1]=$0; order[++n]=$1; next }
-    $1 in new { split(new[$1], d, "\t"); for (i=3; i<=6; i++) if ($i=="" || $i=="-") $i=d[i]
+    $1 in new { split(new[$1], d, "\t"); for (i=3; i<=7; i++) if ($i=="" || $i=="-") $i=d[i]
                 seen[$1]=1; print "kept " $1 > "/dev/stderr" }
     { print }
     END { for (i=1; i<=n; i++) if (!(order[i] in seen)) { print new[order[i]]; print "added " order[i] > "/dev/stderr" } }' \
     "$1" "$TABLE" > "$tmp" && mv "$tmp" "$TABLE"
+}
+
+# import [<file>]: the runtime's instances into the table. An instance already on a row (by instance or id), or the
+# first row of its driver with no instance yet, is linked; a new enabled one is added with account unknown.
+# No account is ever changed. The file becomes the catalog model.sh resolves "latest:" selectors against.
+import_catalog() {
+  local src=${1:-$CATALOG} bad
+  [ -f "$src" ] || die 2 "no runtime list: write $CATALOG (runtimes/t3.md says how), then run providers.sh import"
+  bad=$(awk -F'\t' '/^#/ || $0=="" { next }
+    NF!=5 || $1!~/^[A-Za-z0-9._-]+$/ || $2!~/^[A-Za-z0-9._-]+$/ || ($3!="enabled" && $3!="disabled") ||
+      $4!~/^[A-Za-z0-9._-]+$/ || $5!~/^[A-Za-z0-9.,:_-]+$/ { print NR; exit }' "$src")
+  [ -z "$bad" ] || die 2 "$src line $bad: not instance, driver, enabled|disabled, effort option, models (tab-separated; - for none)"
+  mkdir -p "$(dirname "$TABLE")" || die 1 "cannot create $(dirname "$TABLE")"
+  if [ "$(physical "$(dirname "$src")")/$(basename "$src")" != "$(physical "$(dirname "$CATALOG")")/$(basename "$CATALOG")" ]; then
+    cp "$src" "$CATALOG" || die 1 "cannot write $CATALOG"
+  fi
+  [ -f "$TABLE" ] || : > "$TABLE"
+  local tmp; tmp=$(mktemp "$TABLE.XXXXXX") || die 1 "cannot write next to $TABLE"
+  awk -F'\t' -v OFS='\t' '
+    function drv(d) { sub(/Agent$/, "", d); return tolower(d) }
+    function unset(v) { return v=="" || v=="-" }
+    NR==FNR { if ($0=="" || $0 ~ /^#/) next; ni++; ii[ni]=$1; id[ni]=drv($2); ist[ni]=$3; ie[ni]=$4; next }
+    { line[++n]=$0; if ($0=="" || $0 ~ /^#/) skip[n]=1 }
+    END {
+      for (r=1; r<=n; r++) if (!skip[r]) { split(line[r], f, "\t"); rid[r]=f[1]; rin[r]=f[3]; rdr[r]=unset(f[7]) ? f[1] : f[7] }
+      for (k=1; k<=ni; k++) {
+        hit=0
+        for (r=1; r<=n && !hit; r++) if (!skip[r] && rin[r]==ii[k]) hit=r
+        for (r=1; r<=n && !hit; r++) if (!skip[r] && rid[r]==ii[k]) hit=r
+        for (r=1; r<=n && !hit; r++) if (!skip[r] && unset(rin[r]) && rdr[r]==id[k]) hit=r
+        if (hit) {
+          nf=split(line[hit], f, "\t"); for (i=nf+1; i<=7; i++) f[i]=""
+          if (unset(f[3])) f[3]=ii[k]; if (unset(f[4])) f[4]=ie[k]; if (unset(f[7])) f[7]=id[k]
+          for (i=5; i<=6; i++) if (f[i]=="") f[i]="-"
+          line[hit]=f[1]; for (i=2; i<=7; i++) line[hit]=line[hit] OFS f[i]
+          rin[hit]=f[3]; print "linked " f[1] " to instance " ii[k] > "/dev/stderr"
+        } else if (ist[k]=="enabled") {
+          line[++n]=ii[k] OFS "unknown" OFS ii[k] OFS ie[k] OFS "-" OFS "-" OFS id[k]; rid[n]=ii[k]; rin[n]=ii[k]; rdr[n]=id[k]
+          print "added " ii[k] " (account unknown)" > "/dev/stderr"
+        }
+      }
+      for (r=1; r<=n; r++) print line[r]
+    }' "$CATALOG" "$TABLE" > "$tmp" && mv "$tmp" "$TABLE"
 }
 
 case "${1:-}" in
@@ -173,5 +213,9 @@ case "${1:-}" in
         rm -f "$rows" ;;
       *) die 2 "usage: providers.sh detect [--write]" ;;
     esac ;;
-  *) die 2 "usage: providers.sh list | account <provider> | detect [--write]" ;;
+  import)
+    [ $# -le 2 ] || die 2 "usage: providers.sh import [<file>]"
+    import_catalog "${2:-}" 2>&1 | sed 's/^/providers.tsv: /'
+    exit "${PIPESTATUS[0]}" ;;
+  *) die 2 "usage: providers.sh list | account <provider> | detect [--write] | import [<file>]" ;;
 esac

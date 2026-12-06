@@ -30,6 +30,8 @@ made_here() {
     [ -n "$root" ] || continue
     case $real in "$root"/.claude/worktrees/?*) return 0 ;; esac
   done
+  # The home of the coordinator repository's own worktrees (route.sh worktree-home) counts too.
+  root=$("$SCRIPTS/route.sh" worktree-home 2>/dev/null) && case $real in "$(physical "$root")"/?*) return 0 ;; esac
   [ -f "$DATA/config/worktree-roots.txt" ] || return 1
   while IFS= read -r root; do
     root=${root%$'\r'}

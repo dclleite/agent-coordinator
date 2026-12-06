@@ -18,7 +18,7 @@ ok "the refusal says what to run" sh -c "'$S/agent-add.sh' '$D' worker claude no
 eq "only the accepted rows" "thr_d thr_e thr_p" "$(cut -f8 "$D/agents.tsv" | paste -sd' ' -)"
 # The account check still runs first: a personal account on a company task is refused whatever its tier.
 C=$($S/task-new.sh company ACME-7 acct "Account")
-fails 1 "account check kept" $S/agent-add.sh "$C" worker codex gpt-6.1-sol medium "$CO/team/service" - - thr_c
+fails 1 "account check kept" $S/agent-add.sh "$C" worker codex gpt-6.2-sol medium "$CO/team/service" - - thr_c
 # A provider tuned only in the local table: escalated derived from default still needs the ledger line.
 printf 'fresh\tdefault\tf-1\tmedium\n' > "$COORD_DATA/config/models.tsv"
 printf 'fresh\tpersonal\t-\t-\t-\t-\n' >> "$COORD_DATA/config/providers.tsv"

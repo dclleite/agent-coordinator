@@ -81,13 +81,18 @@ $S/agent-add.sh "$B" worker claude claude-opus-5-5 medium "$X/repo" "$WT/shared/
 $S/agent-add.sh "$C" worker claude claude-opus-5-5 medium "$X/repo" "$WT/closed" closed thr_c
 $S/task-set.sh "$C" status closed >/dev/null
 printf '# folders this coordinator makes worktrees in\n%s/\n' "$X/roots" > "$COORD_DATA/config/worktree-roots.txt"
+mkdir -p "$X/home"; git worktree add -q "$X/home/cw" -b cw 2>/dev/null; on_remote cw
+$S/agent-add.sh "$A" worker claude claude-opus-5-5 medium "$X/repo" "$X/home/cw" cw thr_acw; made "$A" "$X/home/cw"
+printf 'COORD_WORKTREES=%s\n' "$X/home" > "$COORD_DATA/config/worktrees.conf"
 OUT=$($S/worktree-cleanup.sh "$A")
+fails 1 "a folder under COORD_WORKTREES is the coordinator's" test -d "$X/home/cw"
+rm -f "$COORD_DATA/config/worktrees.conf"
 ok "shared worktree kept" test -f "$WT/shared/.env"
 ok "the other task is named" grep -qF "kept $WT/shared: recorded by another open task: personal/b" <<< "$OUT"
 fails 1 "a closed task's record does not keep it" test -d "$WT/closed"
 fails 1 "a folder listed in worktree-roots.txt is the coordinator's" test -d "$X/roots/listed"
 ok "a folder the developer made is kept" test -d "$X/mine"
-eq "summary" "removed=2 queued=0 kept=2" "$(echo "$OUT" | tail -1)"
+eq "summary" "removed=3 queued=0 kept=2" "$(echo "$OUT" | tail -1)"
 rm -f "$COORD_DATA/config/worktree-roots.txt"
 printf '%s\t%s\t-\ttasks/personal/a\n' "$X/repo" "$X/mine" > "$COORD_DATA/tasks/cleanup-pending.tsv"
 printf '%s\t%s\t-\ttasks/personal/a\n' "$X/repo" "$WT/shared" >> "$COORD_DATA/tasks/cleanup-pending.tsv"
