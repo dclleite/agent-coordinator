@@ -182,51 +182,47 @@ _lock_gone() {
   [ -z "$now" ] && return 0
   [ -n "$start" ] && [ "$now" != "$start" ]
 }
-# _lock_orphan <lock>: a lock with no owner line that nobody will finish. Either a writer died between mkdir and
-# its owner line, or a waiter died after moving a dead owner aside; one that moved a live owner aside has it put
-# back. A lock folder unchanged for a minute counts as abandoned whatever its process ids say (ids are reused).
-_lock_orphan() {
-  local f pid line old
-  old=$(find "$1" -maxdepth 0 -mmin +1 2>/dev/null)
-  for f in "$1"/owner.dead.*; do
-    [ -f "$f" ] || continue
-    pid=${f##*/owner.dead.}; pid=${pid%%.*}
-    [ -z "$(proc_start "$pid")" ] || [ -n "$old" ] || return 1
-    { IFS= read -r line < "$f"; } 2>/dev/null || line=""
-    if [ -n "$line" ] && ! _lock_gone "$line"; then ln "$f" "$1/owner" 2>/dev/null; return 1; fi
-    return 0
-  done
-  [ -n "$old" ]
+# This process's owner line, written whole beside the lock before it is linked or renamed into it.
+_lock_line() { printf '%s %s %s\n' "$_LOCK_ME" "$(date +%s)" "$(proc_start $$)" > "$1.$_LOCK_ME" 2>/dev/null; }
+# _lock_new <lock>: the owner line where there is none; the hard link is exclusive, so one writer creates it.
+_lock_new() {
+  local rc
+  _lock_line "$1" && ln "$1.$_LOCK_ME" "$1/owner" 2>/dev/null; rc=$?
+  rm -f "$1.$_LOCK_ME"; return $rc
 }
-# _lock_claim <lock> [<owner line already judged gone>]: takes over an abandoned lock, true once this process
-# holds it. The dead owner's line is moved aside under a name of this process: of two waiters that judged the
-# same owner, one rename wins, and a rename that took a newer owner's line puts it back.
+# _lock_claim <lock> [<owner line read earlier>]: takes over a lock whose owner is gone, true once this process holds it.
+# Recovering gone owner X means linking claim.X to this process's line: one waiter wins. A winner that died is
+# recovered the same way, so claims form one fixed chain per lock, ending at a single live waiter. Only that
+# waiter renames its line over the owner's, and only while the owner still names a gone member of its chain.
 _lock_claim() {
-  local l=$1 seen=${2-} moved line
+  local l=$1 seen=${2-} line key chain=" " rc=1
   [ $# -ge 2 ] || { IFS= read -r seen < "$l/owner"; } 2>/dev/null || seen=""
-  if [ $# -ge 2 ] || [ -e "$l/owner" ]; then
-    # An owner file left empty or unreadable is judged by its age, like a missing one.
-    if [ -n "$seen" ]; then _lock_gone "$seen" || return 1
-    else [ -n "$(find "$l/owner" -maxdepth 0 -mmin +1 2>/dev/null)" ] || return 1; fi
-    moved=$l/owner.dead.$_LOCK_ME
-    mv "$l/owner" "$moved" 2>/dev/null || return 1
-    { IFS= read -r line < "$moved"; } 2>/dev/null || line=""
-    if [ "$line" != "$seen" ]; then
-      ln "$moved" "$l/owner" 2>/dev/null
-      rm -f "$moved"
-      return 1
-    fi
-  else
-    [ -d "$l" ] && _lock_orphan "$l" || return 1
+  [ -d "$l" ] || return 1
+  if [ -z "$seen" ]; then
+    # No owner line: a writer died between mkdir and its owner, once the folder is unchanged for a minute.
+    [ ! -e "$l/owner" ] && [ -n "$(find "$l" -maxdepth 0 -mmin +1 2>/dev/null)" ] && _lock_new "$l"
+    return
   fi
-  ( set -C; printf '%s %s %s\n' "$_LOCK_ME" "$(date +%s)" "$(proc_start $$)" > "$l/owner" ) 2>/dev/null
+  _lock_gone "$seen" && _lock_line "$l" || { rm -f "$l.$_LOCK_ME"; return 1; }
+  line=$seen
+  while _lock_gone "$line"; do
+    key=${line%% *}; chain="$chain$key "
+    if ln "$l.$_LOCK_ME" "$l/claim.$key" 2>/dev/null; then rc=0; break; fi
+    { IFS= read -r line < "$l/claim.$key"; } 2>/dev/null || line=""
+    [ "${line%% *}" != "$_LOCK_ME" ] || { rc=0; break; }
+  done
+  if [ "$rc" = 0 ]; then
+    { IFS= read -r line < "$l/owner"; } 2>/dev/null || line=""
+    case "$chain" in *" ${line%% *} "*) mv -f "$l.$_LOCK_ME" "$l/owner" 2>/dev/null; rc=$? ;; *) rc=1 ;; esac
+  fi
+  rm -f "$l.$_LOCK_ME"; return $rc
 }
 lock_take() {
   local l=$1 i=0 max
   max=$(( ${LOCK_WAIT_SEC:-30} * 10 ))
   # mkdir alone is not the claim: uutils mkdir (Ubuntu 26.04) can report success to two racing callers.
-  # The owner file, created with noclobber, is: only one writer creates it.
-  until mkdir "$l" 2>/dev/null && ( set -C; printf '%s %s %s\n' "$_LOCK_ME" "$(date +%s)" "$(proc_start $$)" > "$l/owner" ) 2>/dev/null; do
+  # The owner line, linked exclusively, is: only one writer creates it.
+  until mkdir "$l" 2>/dev/null && _lock_new "$l"; do
     if [ -d "$l" ] && _lock_claim "$l"; then return 0; fi
     i=$((i + 1)); [ "$i" -lt "$max" ] || die 1 "busy: $l is held by another writer"
     sleep 0.1

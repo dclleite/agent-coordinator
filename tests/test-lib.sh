@@ -51,25 +51,46 @@ mkdir "$L"; printf '%s\n' "$dead" > "$L/owner"
 ok "a dead owner's lock is taken over in place" bash -c '. "$1"; _lock_claim "$2" && [ "$(_lock_owner "$2")" = "$_LOCK_ME" ]' _ "$lib" "$L"
 rm -rf "$L"
 # Two recoveries of the same expired claim, interleaved: both waiters judged the same dead owner; the first takes
-# the lock and holds it, then the second moves what it believes is the dead owner's line.
+# the lock and holds it, then the second tries to recover what it believes is the dead owner's lock.
 mkdir "$L"; printf '%s\n' "$dead" > "$L/owner"
 bash -c '. "$1"; _lock_claim "$2" || exit 1; echo held > "$3"; sleep 30' _ "$lib" "$L" "$LK/held" & HP=$!
 i=0; until [ -s "$LK/held" ] || [ $i -ge 50 ]; do sleep 0.1; i=$((i+1)); done
 first=$(cat "$L/owner")
 fails 1 "the second recovery of the same dead owner does not pass" bash -c '. "$1"; _lock_claim "$2" "$3"' _ "$lib" "$L" "$dead"
 eq "the first waiter still holds the lock" "$first" "$(cat "$L/owner")"
-eq "and nothing of the second is left" "" "$(cd "$L" && ls -A | grep -v '^owner' | grep -v "^owner.dead.$HP\.")"
+eq "and nothing of the second is left" "" "$(cd "$LK" && ls -A | grep -v '^a.lock$' | grep -v '^held$'; cd "$L" && ls -A | grep -v '^owner$' | grep -v '^claim.999999.1$')"
 fails 1 "a waiter cannot take the live lock either" env LOCK_WAIT_SEC=1 bash -c '. "$1"; lock_take "$2"' _ "$lib" "$L"
-kill "$HP" 2>/dev/null; wait "$HP" 2>/dev/null; rm -rf "$L"
-# A waiter that died between moving the dead owner aside and writing its own: the next one takes the lock at once.
-mkdir "$L"; printf '%s\n' "$dead" > "$L/owner.dead.999998.1"
-ok "a lock left by a waiter that died is taken without waiting a minute" env LOCK_WAIT_SEC=1 bash -c '. "$1"; lock_take "$2"' _ "$lib" "$L"
+kill "$HP" 2>/dev/null; wait "$HP" 2>/dev/null; rm -rf "$L" "$LK/held"
+# Three waiters over a dead owner and an older dead waiter's leftover. X takes the lock and holds it. Y judged the
+# same dead owner before X took it and resumes now; while Y acts on the lock, Z tries to take it. Only X holds.
+for shape in moved claimed; do
+  mkdir "$L"; printf '%s\n' "$dead" > "$L/owner"
+  case $shape in
+    moved) printf '%s\n' "$dead" > "$L/owner.dead.0999999.1" ;;
+    claimed) printf '0999999.1 0 x\n' > "$L/claim.999999.1" ;;
+  esac
+  bash -c '. "$1"; lock_take "$2"; echo held > "$3"; sleep 30' _ "$lib" "$L" "$LK/held" & HP=$!
+  i=0; until [ -s "$LK/held" ] || [ $i -ge 50 ]; do sleep 0.1; i=$((i+1)); done
+  first=$(cat "$L/owner")
+  bash -c '
+    . "$1"; lib=$1 l=$2 took=$3
+    mv() { command mv "$@"; local rc=$?; env LOCK_WAIT_SEC=1 bash -c ". \"\$1\"; lock_take \"\$2\" && echo Z >> \"\$3\"" _ "$lib" "$l" "$took" 2>/dev/null; return $rc; }
+    _lock_claim "$2" "$4"
+  ' _ "$lib" "$L" "$LK/took" "$dead" 2>/dev/null
+  env LOCK_WAIT_SEC=1 bash -c '. "$1"; lock_take "$2" && echo Z >> "$3"' _ "$lib" "$L" "$LK/took" 2>/dev/null
+  eq "three waiters ($shape leftover): no other waiter takes the live lock" "" "$(cat "$LK/took" 2>/dev/null)"
+  eq "three waiters ($shape leftover): the holder's line stays" "$first" "$(cat "$L/owner" 2>/dev/null)"
+  kill "$HP" 2>/dev/null; wait "$HP" 2>/dev/null; rm -rf "$L" "$LK/held" "$LK/took"
+done
+# A waiter that won the recovery and died before taking over: the next one recovers that waiter at once.
+mkdir "$L"; printf '%s\n' "$dead" > "$L/owner"; printf '999998.1 0 x\n' > "$L/claim.999999.1"
+ok "a lock whose recovering waiter died is taken without waiting a minute" env LOCK_WAIT_SEC=1 bash -c '. "$1"; lock_take "$2"' _ "$lib" "$L"
 rm -rf "$L"
-# A waiter that died right after moving a live owner's line aside: the line is put back, the lock stays held.
+# A live waiter's recovery is its own: nobody else takes the lock, and the dead owner's line stays until it does.
 sleep 30 & HP=$!
-mkdir "$L"; printf '%s.1 %s %s\n' "$HP" "$(date +%s)" "$(proc_start "$HP")" > "$L/owner.dead.999998.1"
-fails 1 "a live owner's line moved by a dead waiter is not taken" env LOCK_WAIT_SEC=1 bash -c '. "$1"; lock_take "$2"' _ "$lib" "$L"
-eq "the line is back" "$HP.1" "$(_lock_owner "$L")"
+mkdir "$L"; printf '%s\n' "$dead" > "$L/owner"; printf '%s.1 %s %s\n' "$HP" "$(date +%s)" "$(proc_start "$HP")" > "$L/claim.999999.1"
+fails 1 "a lock a live waiter is recovering is not taken" env LOCK_WAIT_SEC=1 bash -c '. "$1"; lock_take "$2"' _ "$lib" "$L"
+eq "the owner line is untouched" "999999.1" "$(_lock_owner "$L")"
 kill "$HP" 2>/dev/null; wait "$HP" 2>/dev/null; rm -rf "$L"
 mkdir "$L"; printf 'x\n' > "$L/owner"; chmod 000 "$L/owner"
 eq "an unreadable owner file prints no error" "" "$(bash -c '. "$1"; _lock_owner "$2"; _lock_claim "$2"' _ "$lib" "$L" 2>&1 >/dev/null)"
