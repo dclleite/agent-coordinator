@@ -35,7 +35,8 @@ eq 'the coordinator folder follows its routed scope' home "$("$S/route.sh" conte
 eq 'prefix uses directory boundaries' home "$("$S/route.sh" context "$CO-other")"
 
 if ! command -v zsh >/dev/null 2>&1; then echo 'zsh unavailable, skipping the shell startup checks'; exit; fi
-if "$S/contexts.sh" hook > "$XD/hook.zsh"; then
+if "$S/contexts.sh" hook --out "$XD/hook.zsh"; then
+  eq 'the hook is written whole, owner-only' 600 "$(stat -f %Lp "$XD/hook.zsh" 2>/dev/null || stat -c %a "$XD/hook.zsh")"
   ok 'generated hook contains no fixture values' sh -c '! grep -q "test value" "$1"' _ "$XD/hook.zsh"
 else
   ok 'generated hook' false
@@ -120,6 +121,11 @@ for bad in "export $tk=one FIXTURE_SNEAK=two" "export $tk=one; export FIXTURE_SN
   fails 1 "verify refuses: $(printf '%s' "$bad" | tr -d '\r')" verify
 done
 ok 'no command ran' test ! -e "$T/ran"
+cp "$XD/hook.zsh" "$XD/hook.before"
+fails 1 'a refused env file writes no hook' "$S/contexts.sh" hook --out "$XD/hook.zsh"
+ok 'the previous hook is kept' cmp "$XD/hook.before" "$XD/hook.zsh"
+eq 'no temporary is left beside it' "" "$(ls -A "$XD" | grep '^\.context-hook')"
+fails 2 'hook --out needs a file' "$S/contexts.sh" hook --out
 # The second guard: even a line the pattern lets through cannot export a name the hook does not manage.
 sed 's/^\(  typeset -g _coord_context_line=\).*/\1'"'"'^export ([A-Z_]+)=.*$'"'"'/' "$XD/hook.zsh" > "$XD/loose.zsh"
 printf 'source %q\n' "$XD/loose.zsh" > "$XD/.zshenv"

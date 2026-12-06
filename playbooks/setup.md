@@ -49,8 +49,7 @@ Use this optional zsh setup to select credentials and CLI sessions by working di
 4. From the coordinator checkout, generate the hook and source it near the end of `~/.zshenv` (or `$ZDOTDIR/.zshenv` if set).
 
    ```sh
-   coord_hook=$(mktemp "$HOME/.config/coordinator/context-hook.XXXXXX")
-   scripts/contexts.sh hook > "$coord_hook" && mv "$coord_hook" "$HOME/.config/coordinator/context-hook.zsh"
+   scripts/contexts.sh hook --out "$HOME/.config/coordinator/context-hook.zsh"
    ```
 
    ```zsh
