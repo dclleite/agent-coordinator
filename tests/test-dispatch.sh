@@ -5,6 +5,7 @@ chmod +x "$T/tools/health.sh"; COORD_TOOLS=$T/tools; COORD_T3=; export COORD_TOO
 val() { printf '%s\n' "$2" | sed -n "s/^$1=//p"; }
 
 # The message: quotes, backslashes, a dollar sign, tabs and no final newline.
+printf '%s\n' "$FIX" > "$COORD_DATA/sensitive-terms.txt"
 printf 'say "hi" \\n it'"'"'s $HOME\tthen\ttab\\\\ end' > "$T/m"
 out=$($S/dispatch.sh new personal - blog-post 'Blog "post" it'"'"'s' < "$T/m")
 D=$(val task_dir "$out")
@@ -21,6 +22,8 @@ eq "model from the table" "$(cut -f1 <<< "$($S/model.sh codex default)")" "$(val
 eq "title names the brief, never the folder" "blog-post · sub-coordinator · brief 01" "$(val title "$out")"
 eq "launch message" "Your brief is the file $B. Read it whole before anything else, run $FIX/scripts/brief-check.sh $D $B and stop if it fails, then do what it says." "$(val message "$out")"
 ok "role placeholders filled" grep -qF "task blog-post: Blog \"post\" it's, which" "$B"
+ok "generated role uses relative paths for a personal launch" grep -qF \
+  'The task record is ./.private/tasks/personal/blog-post; the coordinator' "$B"
 fails 1 "no placeholder left" grep -qF '[task-dir]' "$B"
 ok "launch prepared" test -f "$D/.dispatch"
 eq "no temporary left" "" "$(ls -a "$D" "$COORD_DATA" | grep -e '^\.dispatch-' -e '^\.request\.')"

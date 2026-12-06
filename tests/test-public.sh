@@ -1,6 +1,7 @@
 . "$(dirname "$0")/lib.sh"; mktask; P="$ROOT/scripts/public-check.sh"
 # Every leak-shaped string is assembled at run time: this file is itself checked before publishing.
 at='@'; U=Users
+rm "$COORD_DATA/sensitive-terms.txt"
 fails 2 "no term list is not vouched for" $P
 ok "generic mode needs no term list" $P --generic
 : > "$COORD_DATA/sensitive-terms.txt"

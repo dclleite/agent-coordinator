@@ -68,13 +68,6 @@ lookup() {
     END { if (best) print bp"\t"bs; else print dp"\t"ds }'
 }
 
-# The kind as written in providers.tsv, empty when the provider has no valid one.
-stated_kind() {
-  [ -f "$PROVIDERS" ] || return 0
-  K=$1 awk -F'\t' '$1==ENVIRON["K"] { k=$2; exit } END { if (k=="company" || k=="personal" || k=="local") print k }' "$PROVIDERS"
-}
-kind_of() { local k; k=$(stated_kind "$1"); echo "${k:-personal}"; }
-
 # Comma list of the kinds a scope accepts; empty accepts nothing.
 accepts_of() {
   local row="" routed

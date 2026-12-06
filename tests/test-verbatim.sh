@@ -22,6 +22,27 @@ ok "brief built with --for verifies" $S/brief-check.sh "$D" "$T/brief2"
 C=$($S/task-new.sh company ABC-123 c "C"); printf 'x\n' | $S/request-add.sh "$C" >/dev/null
 fails 1 "brief refused for a personal provider on a company task" $S/brief-build.sh --for codex "$C" "$T/ctx"
 fails 2 "--for without a provider" $S/brief-build.sh --for
+
+# Check the whole brief, and write no request or context to stdout when it is refused.
+X=$($S/task-new.sh personal - scan "Scan")
+printf 'Widgetsecret\n' > "$COORD_DATA/sensitive-terms.txt"
+printf 'A widgetSecret request\n' | $S/request-add.sh "$X" --question "About ZZQ""-42?" >/dev/null
+fake_key="glpat-""FAKE000000000000000000"
+printf '%s\n' "$fake_key" > "$T/scan-context"
+fails 1 "a personal brief with sensitive content is refused" $S/brief-build.sh --for codex "$X" "$T/scan-context"
+out=$($S/brief-build.sh --for codex "$X" "$T/scan-context" 2>"$T/scan-error")
+eq "a refused brief emits no content" "" "$out"
+eq "diagnostics name the location and detector only" $'brief: line 6: private term\nbrief: line 10: ticket key\nbrief: line 12: secret: gitlab token' "$(sort -k3,3n "$T/scan-error")"
+fails 1 "an unclassified provider is scanned" $S/brief-build.sh --for unknown "$X" "$T/scan-context"
+fails 1 "a local provider is scanned" $S/brief-build.sh --for localmodel "$X" "$T/scan-context"
+ok "a company provider can receive the same brief" $S/brief-build.sh --for claude "$X" "$T/scan-context"
+printf 'widgetSecret\nZZQ%s\n%s\n' -42 "$fake_key" > "$COORD_DATA/public-allow.txt"
+$S/brief-build.sh --for codex "$X" "$T/scan-context" > "$T/allowed"
+ok "private allow entries preserve the original brief" $S/brief-check.sh "$X" "$T/allowed"
+mv "$COORD_DATA/sensitive-terms.txt" "$T/terms"
+fails 2 "a missing private term list refuses a personal brief" $S/brief-build.sh --for codex "$X" "$T/scan-context"
+mv "$T/terms" "$COORD_DATA/sensitive-terms.txt"
+
 # A brief in the format built before --for and questions.md existed still verifies.
 . "$S/lib.sh"; H=$(sha256 < "$D/request.md")
 { printf 'a\nb\nc\n=====BEGIN DEVELOPER REQUEST 0123456789abcdef sha256=%s=====\n' "$H"; cat "$D/request.md"

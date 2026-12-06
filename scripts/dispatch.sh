@@ -41,9 +41,9 @@ healthy() {
   die 1 "launch nothing: the machine check failed (exit $code)"
 }
 
-# fill <role-file> <task> <task-dir>: the role text with its placeholders filled; [task] last, so a title is never re-read.
+# fill <role-file> <task> <task-dir> <root>: replace [task] last, so a title is never re-read.
 fill() {
-  TASK=$2 TDIR=$3 CPATH=$ROOT awk 'function rep(s, a, b,   i, o) {
+  TASK=$2 TDIR=$3 CPATH=$4 awk 'function rep(s, a, b,   i, o) {
       o = ""; while ((i = index(s, a)) > 0) { o = o substr(s, 1, i - 1) b; s = substr(s, i + length(a)) } return o s }
     { l = rep($0, "[task-dir]", ENVIRON["TDIR"]); l = rep(l, "[coordinator path]", ENVIRON["CPATH"])
       print rep(l, "[task]", ENVIRON["TASK"]) }' "$1"
@@ -78,12 +78,20 @@ provider_col() {
 # prepare <task-dir> <role> <provider> <model> <effort> <send_to> <context-file|"">: builds, checks and stores the brief.
 prepare() {
   local dir=$1 role=$2 provider=$3 model=$4 effort=$5 send=$6 extra=$7 rolefile name nn brief ctx title msg
+  local role_dir=$dir role_root=$ROOT
   case "$role" in sub-coordinator) rolefile=$ROOT/roles/sub-coordinator.md ;; *) rolefile=$ROOT/roles/fast-worker.md ;; esac
   [ -f "$rolefile" ] || die 2 "role file not found: $rolefile"
   name=$(name_of "$dir")
   ctx=$(mktemp "$dir/.dispatch-context.XXXXXX") || die 1 "cannot write in $dir"
   CLEAN+=("$ctx")
-  { fill "$rolefile" "$name: $(field "$dir/task.md" title)" "$dir"; [ -z "$extra" ] || { echo; cat "$extra"; }; } > "$ctx"
+  if [ "$(kind_of "$provider")" != company ]; then
+    # The agent starts at ROOT. Relative paths keep routine local paths out of its role text.
+    role_root=.
+    case "$dir" in "$ROOT"/*) role_dir=./${dir#"$ROOT"/} ;; esac
+  fi
+  { fill "$rolefile" "$name: $(field "$dir/task.md" title)" "$role_dir" "$role_root"
+    [ -z "$extra" ] || { echo; cat "$extra"; }
+  } > "$ctx"
   nn=$(claim_brief "$dir")
   if [ "$role" = sub-coordinator ]; then brief=$dir/briefs/$nn-sub-coordinator.md; else brief=$dir/briefs/$nn-fast-worker.md; fi
   "$SCRIPTS/brief-build.sh" --for "$provider" "$dir" "$ctx" > "$brief" || { rm -f "$brief"; die 1 "brief not built"; }

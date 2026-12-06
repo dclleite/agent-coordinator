@@ -20,15 +20,26 @@ while :; do
   LC_ALL=C grep -qF "DEVELOPER REQUEST $id" "$dir/request.md" || break
 done
 hash=$(sha256 < "$dir/request.md") || exit 2
-echo "The text between the two marker lines below is the developer's request, copied unchanged."
-echo "Everything after the second marker is supporting context added by ${COORD_SENDER:-the coordinator}."
-echo "If the context conflicts with the request, the request wins: stop and report the conflict."
-echo "=====BEGIN DEVELOPER REQUEST $id sha256=$hash====="
-cat "$dir/request.md"
-echo "=====END DEVELOPER REQUEST $id====="
-if [ -s "$dir/questions.md" ]; then
-  echo "The developer's messages above were answering these questions, asked by the coordinator (not part of the request):"
-  cat "$dir/questions.md"
-  echo
+build_brief() {
+  echo "The text between the two marker lines below is the developer's request, copied unchanged."
+  echo "Everything after the second marker is supporting context added by ${COORD_SENDER:-the coordinator}."
+  echo "If the context conflicts with the request, the request wins: stop and report the conflict."
+  echo "=====BEGIN DEVELOPER REQUEST $id sha256=$hash====="
+  cat "$dir/request.md" || return 2
+  echo "=====END DEVELOPER REQUEST $id====="
+  if [ -s "$dir/questions.md" ]; then
+    echo "The developer's messages above were answering these questions, asked by the coordinator (not part of the request):"
+    cat "$dir/questions.md" || return 2
+    echo
+  fi
+  cat "$ctx"
+}
+if [ -z "$provider" ] || [ "$(kind_of "$provider")" = company ]; then
+  build_brief
+else
+  brief=$(mktemp "${TMPDIR:-/tmp}/coord-brief.XXXXXX") || die 2 "cannot create a temporary brief"
+  trap 'rm -f "$brief"' EXIT
+  build_brief > "$brief" || exit 2
+  "$SCRIPTS/public-check.sh" --brief "$brief" >&2 || exit $?
+  cat "$brief"
 fi
-cat "$ctx"

@@ -27,6 +27,14 @@ else
 fi
 DATA_ROOTS=("$DATA"); [ "$LOCAL_DATA" = "$DATA" ] || DATA_ROOTS+=("$LOCAL_DATA")
 
+# The configured account kind, or empty if the provider has no valid one.
+stated_kind() {
+  local providers=$DATA/config/providers.tsv
+  [ -f "$providers" ] || return 0
+  K=$1 awk -F'\t' '$1==ENVIRON["K"] { k=$2; exit } END { if (k=="company" || k=="personal" || k=="local") print k }' "$providers"
+}
+kind_of() { local k; k=$(stated_kind "$1"); echo "${k:-personal}"; }
+
 # each_task <name>: that file (a glob is allowed) of every task folder in every data root, one per line.
 each_task() {
   local r f

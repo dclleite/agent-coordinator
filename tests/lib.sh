@@ -30,6 +30,7 @@ mktask() { _reap_fixtures; _TMPROOT=$(mktemp -d "${TMPDIR%/}/coord.XXXXXX"); _TM
   printf 'claude\tcompany\t-\t-\t-\t-\ncodex\tpersonal\t-\t-\t-\t-\nlocalmodel\tlocal\t-\t-\t-\t-\n' \
     > "$FIX/.private/config/providers.tsv"
   printf 'company\tcompany\npersonal\tpersonal,company,local\n' > "$FIX/.private/config/scopes.tsv"
+  : > "$FIX/.private/sensitive-terms.txt"
   COORD_ROOT=$FIX; COORD_DATA=$FIX/.private; export COORD_ROOT COORD_DATA; }
 _finish() { local d; for d in $_TMPROOTS; do rm -rf "$d"; done; rm -rf "$FAKES"; echo "RESULT $PASS $FAIL"; }
 trap _finish EXIT

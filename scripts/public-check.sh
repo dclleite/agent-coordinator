@@ -1,5 +1,5 @@
 #!/bin/bash
-# public-check.sh [--generic] [--staged | --tag <tag> | --commits <rev-list arguments>...]
+# public-check.sh [--generic] [--staged | --tag <tag> | --commits <rev-list arguments>... | --brief <file>]
 #   exit 0 only when nothing git would publish leaks private data; prints "<where>: line <n>: <kind>" per hit, never the text.
 #   File names and paths are checked as text, and so is a symlink's target.
 #   --generic   pattern detectors only: no private term list, no local user or host (what CI can run)
@@ -7,21 +7,24 @@
 #   --commits   check the messages, authors and committers of those commits and every file they add or change,
 #               merge commits included
 #   --tag       check an annotated tag's message and tagger (the pre-push hook, for each tag it sends)
+#   --brief     check a provider brief for private terms, ticket keys and secrets
 set -u
 . "$(dirname "$0")/lib.sh"
-generic=0; commits=0; staged=0; tag=""
-USAGE="usage: public-check.sh [--generic] [--staged | --tag <tag> | --commits <range>]"
+generic=0; commits=0; staged=0; tag="" brief=""
+USAGE="usage: public-check.sh [--generic] [--staged | --tag <tag> | --commits <range> | --brief <file>]"
 while [ $# -gt 0 ]; do
   case $1 in
     --generic) generic=1; shift ;;
     --staged) staged=1; shift ;;
     --tag) [ $# -ge 2 ] && [ -n "$2" ] || die 2 "$USAGE"; tag=$2; shift 2 ;;
+    --brief) [ $# -ge 2 ] && [ -f "$2" ] && [ -r "$2" ] || die 2 "$USAGE"; brief=$2; shift 2 ;;
     --commits) commits=1; shift; break ;;
     *) die 2 "$USAGE" ;;
   esac
 done
 [ "$commits" -eq 0 ] || [ $# -gt 0 ] || die 2 "$USAGE"
 modes=$((commits + staged)); [ -z "$tag" ] || modes=$((modes + 1))
+[ -z "$brief" ] || { [ "$generic" -eq 0 ] || die 2 "$USAGE"; modes=$((modes + 1)); }
 [ "$modes" -le 1 ] || die 2 "$USAGE"
 export LC_ALL=C
 
@@ -32,8 +35,11 @@ trap 'rm -rf "$W"' EXIT
 clean_list() { [ -f "$1" ] && tr -d '\r' < "$1" | grep -v -e '^#' -e '^[[:space:]]*$'; }
 if [ "$generic" -eq 0 ]; then
   # Fails closed: a machine that never ran setup has not said what is private.
-  [ -f "$DATA/sensitive-terms.txt" ] || die 2 "no term list at $DATA/sensitive-terms.txt: run scripts/setup.sh"
+  [ -f "$DATA/sensitive-terms.txt" ] && [ -r "$DATA/sensitive-terms.txt" ] ||
+    die 2 "no readable term list at $DATA/sensitive-terms.txt: run scripts/setup.sh"
   clean_list "$DATA/sensitive-terms.txt" > "$W/terms"
+fi
+if [ "$generic" -eq 0 ] && [ -z "$brief" ]; then
   [ -n "${HOME:-}" ] && [ "$HOME" != / ] && printf '%s\n' "$HOME" >> "$W/terms"
   # Names this short or this common would flag ordinary words; a CI runner is called "runner".
   for n in "$(id -un 2>/dev/null)" "$(hostname 2>/dev/null)" "$(hostname -s 2>/dev/null)"; do
@@ -44,7 +50,9 @@ if [ "$generic" -eq 0 ]; then
 fi
 # The tracked list is public and anyone can edit it, so it never passes a private term or the local user or host.
 # The staged mode reads the version the commit would take.
-if [ "$staged" -eq 1 ]; then
+if [ -n "$brief" ]; then
+  : # Only the private allow list can make an exception for a brief.
+elif [ "$staged" -eq 1 ]; then
   git -C "$ROOT" show :config/public-allow.txt > "$W/allowt.raw" 2>/dev/null || : > "$W/allowt.raw"
   clean_list "$W/allowt.raw" >> "$W/allowt"
 else
@@ -53,6 +61,7 @@ fi
 clean_list "$DATA/public-allow.txt" >> "$W/allow"
 
 B='(^|[^A-Za-z0-9_])'; E='([^A-Za-z0-9_]|$)'
+TICKET="ticket key	(^|[^A-Za-z0-9_-])[A-Z][A-Z0-9]{1,9}-[0-9]+${E}"
 DETECTORS="home path	(^|[^A-Za-z0-9._-])/(Users|home)/[A-Za-z0-9._-]+
 home path	[A-Za-z]:\\\\Users\\\\[A-Za-z0-9._-]+
 email address	[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*\\.[A-Za-z]{2,}
@@ -62,11 +71,12 @@ internal host	[A-Za-z0-9-]+\\.(atlassian\\.net|slack\\.com|sharepoint\\.com|zend
 internal host	${B}(10\\.[0-9]{1,3}|192\\.168|172\\.(1[6-9]|2[0-9]|3[01]))\\.[0-9]{1,3}\\.[0-9]{1,3}${E}
 chat id	(^|[^A-Za-z0-9])[CDGTUW][0-9][A-Z0-9]{7,10}([^A-Za-z0-9]|\$)
 chat id	(^|[^A-Za-z0-9])p[0-9]{16}([^0-9]|\$)
-ticket key	(^|[^A-Za-z0-9_-])[A-Z][A-Z0-9]{1,9}-[0-9]+${E}"
+$TICKET"
+[ -z "$brief" ] || DETECTORS=$TICKET
 
 # check_file <file> <name shown in the report>
 check_file() {
-  local f=$1 name=$2 kind re n rest
+  local f=$1 name=$2 kind re n rest rc=0
   [ -s "$f" ] || return 0
   if ! grep -qI '' "$f" 2>/dev/null; then
     grep -qxF -e "$name" "$W/allow" "$W/allowt" || printf '%s: binary file\n' "$name" >> "$W/report"
@@ -79,10 +89,12 @@ check_file() {
   [ -s "$W/terms" ] && grep -noiF -f "$W/terms" "$f" 2>/dev/null | sed 's/:/	private term	/' >> "$W/hits"
   [ -s "$W/ident" ] && grep -noiwF -f "$W/ident" "$f" 2>/dev/null | sed 's/:/	local user or host	/' >> "$W/hits"
   # secret-scan.sh never prints the text, so an allow entry is matched against the whole line instead.
-  bash "$SCRIPTS/secret-scan.sh" "$f" 2>/dev/null | while IFS= read -r rest; do
+  bash "$SCRIPTS/secret-scan.sh" "$f" > "$W/secrets" 2>/dev/null || rc=$?
+  [ "$rc" -le 1 ] || die 2 "$name: secret scan failed"
+  while IFS= read -r rest; do
     n=${rest#line }; n=${n%%:*}; kind=${rest#*: }
     printf '%s\tsecret: %s\t%s\n' "$n" "$kind" "$(sed -n "${n}p" "$f")"
-  done >> "$W/hits"
+  done < "$W/secrets" >> "$W/hits"
   [ -s "$W/hits" ] || return 0
   awk -F'\t' -v name="$name" -v allowf="$W/allow" -v allowtf="$W/allowt" '
     BEGIN { while ((getline a < allowf) > 0) { allow[a] = 1; if (length(a) >= 8) long[++nl] = a }
@@ -118,7 +130,11 @@ blob() {
 }
 
 checked=0
-if [ -n "$tag" ]; then
+if [ -n "$brief" ]; then
+  check_file "$brief" brief
+  [ ! -s "$W/report" ] || { cat "$W/report"; exit 1; }
+  exit 0
+elif [ -n "$tag" ]; then
   t=$(git -C "$ROOT" rev-parse --verify -q "$tag^{tag}" 2>/dev/null) || die 2 "not an annotated tag: $tag"
   # A tag of a tag: every object in the chain carries its own message and tagger.
   while [ "$(git -C "$ROOT" cat-file -t "$t" 2>/dev/null)" = tag ]; do
