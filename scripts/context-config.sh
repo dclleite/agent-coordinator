@@ -63,8 +63,10 @@ context_variable() {
   case "$1" in COORD_ACCOUNT_KIND|HOME|PWD|OLDPWD|PATH|FPATH|ZDOTDIR|IFS|REPLY|MATCH|MBEGIN|MEND) return 1 ;; esac
 }
 
-company_worktree_roots() {
-  local file=$DATA/config/worktree-roots.txt line path company= i
+# company-roots.txt: folders whose plain contents use the company context. Not worktree-roots.txt, which only
+# says where cleanup may remove worktrees.
+company_context_roots() {
+  local file=$DATA/config/company-roots.txt line path company= i
   [ -e "$file" ] || return 0
   [ -r "$file" ] || die 2 "cannot read $file"
   while IFS= read -r line || [ -n "$line" ]; do

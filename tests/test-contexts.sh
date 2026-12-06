@@ -5,7 +5,11 @@ git -C "$CO" init -q
 git -C "$CO" -c user.name=Fixture -c user.email=fixture@example.invalid commit --allow-empty -qm initial
 git -C "$CO" worktree add -qd "$WT"
 ln -s "$CO" "$T/company-alias"
-printf '%s\n' "$WR" > "$COORD_DATA/config/worktree-roots.txt"
+printf '%s\n' "$WR" > "$COORD_DATA/config/company-roots.txt"
+git -C "$PE" init -q
+git -C "$PE" -c user.name=Fixture -c user.email=fixture@example.invalid commit --allow-empty -qm initial
+git -C "$PE" worktree add -qd "$WR/personal-wt"
+mkdir -p "$T/cleanup-only"; printf '%s\n' "$T/cleanup-only" > "$COORD_DATA/config/worktree-roots.txt"
 company_env="$T/company env"; personal_env="$T/personal's env"
 printf '  export FIXTURE_COMPANY_TOKEN="company test value"\n' > "$company_env"
 printf 'export FIXTURE_PERSONAL_TOKEN="personal test value"\n' > "$personal_env"
@@ -24,6 +28,8 @@ eq 'a company folder uses its named context' work "$("$S/route.sh" context "$CO/
 eq 'a symlink follows the physical company path' work "$("$S/route.sh" context "$T/company-alias/team")"
 eq 'a detached worktree follows its main checkout' work "$("$S/route.sh" context "$WT/subfolder")"
 eq 'a configured company worktree home applies to its descendants' work "$("$S/route.sh" context "$WR/nested")"
+eq 'a personal worktree under a company root follows its origin' home "$("$S/route.sh" context "$WR/personal-wt")"
+eq "cleanup's worktree roots do not make a folder company" home "$("$S/route.sh" context "$T/cleanup-only")"
 eq 'personal folder' home "$("$S/route.sh" context "$PE/app")"
 eq 'the coordinator folder follows its routed scope' home "$("$S/route.sh" context "$FIX")"
 eq 'prefix uses directory boundaries' home "$("$S/route.sh" context "$CO-other")"
@@ -53,6 +59,8 @@ eq 'company shell in company folder' "$company" "$(probe "$CO/team" company -c "
 eq 'company shell in personal folder' "$personal" "$(probe "$PE" company -c "$show")"
 eq 'company shell in a detached worktree' "$company" "$(probe "$WT" company -c "$show")"
 eq 'company shell in a configured worktree home' "$company" "$(probe "$WR/nested" company -c "$show")"
+eq 'company shell in a personal worktree under a company root' "$personal" "$(probe "$WR/personal-wt" company -c "$show")"
+eq 'personal shell in a personal worktree under a company root' "$personal" "$(probe "$WR/personal-wt" personal -c "$show")"
 eq 'untagged interactive shell in company folder' "$company" "$(probe "$CO" unset -ic "$show")"
 eq 'untagged non-interactive shell in company folder' "$empty" "$(probe "$CO" unset -c "$show")"
 for kind in personal local; do

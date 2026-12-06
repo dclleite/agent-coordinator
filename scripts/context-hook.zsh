@@ -52,7 +52,8 @@ _coord_context_select() {
   selected=$REPLY
   [[ ${_coord_context_kind[$selected]-} != company ]] || return 0
   _coord_context_origin "$directory" || { REPLY=-; return 0; }
-  [[ ${_coord_context_kind[$REPLY]-} != company ]] || return 0
+  # A linked worktree follows its main checkout, before any root it was placed under.
+  [[ $REPLY == - ]] || return 0
   REPLY=$selected
   for ((i=1; i<=${#_coord_context_roots}; i++)); do
     prefix=${(L)_coord_context_roots[i]}

@@ -249,14 +249,13 @@ context_of_path() {
   if idx=$(context_index "$context") && [ "${CONTEXT_KINDS[idx]}" = company ]; then
     printf '%s\n' "$context"; return
   fi
+  # A linked worktree follows its main checkout, before any root it was placed under.
   main=$(worktree_origin "$1") || exit $?
   if [ -n "$main" ]; then
     row=$(lookup "$main"); origin=$(context_for_scope "${row##*$'\t'}")
-    if idx=$(context_index "$origin") && [ "${CONTEXT_KINDS[idx]}" = company ]; then
-      printf '%s\n' "$origin"; return
-    fi
+    if [ -n "$origin" ]; then printf '%s\n' "$origin"; return; fi
   fi
-  roots=$(company_worktree_roots) || exit $?
+  roots=$(company_context_roots) || exit $?
   while IFS=$'\t' read -r base company; do
     if under "$(lower "$1")" "$base"; then printf '%s\n' "$company"; return; fi
   done <<< "$roots"
@@ -264,10 +263,10 @@ context_of_path() {
   printf '%s\n' "$context"
 }
 
-# Prefixes for the hook, in route lookup order, followed by configured company worktree roots.
+# Prefixes for the hook, in route lookup order, followed by the configured company roots.
 context_routes() {
   local rows roots base scope ctx
-  roots=$(company_worktree_roots) || exit $?
+  roots=$(company_context_roots) || exit $?
   rows=$(routes | LC_ALL=C awk -F'\t' '$1=="*" { fallback=$3; next }
     { print length($1) "\t" NR "\t" $1 "\t" $3 } END { if (fallback!="") print "0\t0\t*\t" fallback }' |
     LC_ALL=C sort -t $'\t' -k1,1nr -k2,2n | cut -f3-)
