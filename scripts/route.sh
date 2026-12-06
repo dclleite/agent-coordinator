@@ -263,29 +263,40 @@ task_scope() {
   echo "$s"
 }
 
+task_repo() {
+  local p=$1 real
+  case "$p" in
+    "~"|"~/"*)
+      [ -n "${HOME:-}" ] || die 1 "refused: cannot resolve '~', a repository of the task"
+      p=$HOME${p#\~} ;;
+  esac
+  real=$(physical "$p")
+  [ -n "$real" ] || die 1 "refused: '$1' is not an existing repository folder"
+  printf '%s\n' "$real"
+}
+
 # The paths named in the task's repositories: field, a comma-separated list; words that are not paths are names.
 task_repos() {
   local list piece w words
   list=$(field "$1/task.md" repositories)
   while IFS= read -r piece; do
     piece=$(printf '%s' "$piece" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
-    case "$piece" in /*) if [ -e "$piece" ]; then echo "$piece"; continue; fi ;; esac
+    case "$piece" in /*|"~"|"~/"*) task_repo "$piece"; continue ;; esac
     read -r -a words <<< "$piece"
     for w in ${words[@]+"${words[@]}"}; do
       w=$(printf '%s' "$w" | sed "s/^[(<\[\"']*//; s/[]):;,.>\"']*\$//")
-      case "$w" in /*|"~"|"~/"*) echo "$w" ;; esac
+      case "$w" in /*|"~"|"~/"*) task_repo "$w" ;; esac
     done
   done < <(printf '%s\n' "$list" | tr ',' '\n')
 }
 
 check_task() {
-  local s r real row sc acc
+  local s repos real row sc acc
   s=$(task_scope "$2") || exit $?
   refuse_kind "$1" "$(accepts_of "$s")" "a $s task"
-  while IFS= read -r r; do
-    [ -n "$r" ] || continue
-    case "$r" in "~") r=${HOME:-} ;; "~/"*) r=${HOME:-}/${r#"~/"} ;; esac
-    real=$(resolve "$r") || die 1 "refused: cannot resolve '$r', a repository of the task"
+  repos=$(task_repos "$2") || exit $?
+  while IFS= read -r real; do
+    [ -n "$real" ] || continue
     row=$(lookup "$real"); sc=${row##*	}
     acc=$(accepts_of "$sc")
     # The coordinator's folder is judged where the agent runs (check_path), so an outside worktree of it stays open.
@@ -293,7 +304,7 @@ check_task() {
     refuse_kind "$1" "$acc" "$real ($sc scope), a repository of the task"
     check_contained_scopes "$1" "$real"
     check_worktree_origin "$1" "$real"
-  done < <(task_repos "$2")
+  done <<< "$repos"
 }
 
 passes() { (check_path "$1" "$2") 2>/dev/null && (check_task "$1" "$3") 2>/dev/null; }
