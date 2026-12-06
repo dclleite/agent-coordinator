@@ -27,15 +27,10 @@ It runs in T3 Code or a terminal and works with a single agent program too.
 Requirements include macOS or Linux, Bash 3.2 or later, Git, standard POSIX tools, either `shasum` or `sha256sum`, and an agent you can run in T3 Code or from a terminal.
 Python 3 enables the local web panel.
 
-Copy the HTTPS clone URL from the **Code** menu on this repository's GitHub page.
-Run the following and paste the URL when prompted.
-
 ```sh
-printf 'Repository clone URL: '
-IFS= read -r clone_url
-git clone "$clone_url" coordinator &&
-  cd coordinator &&
-  scripts/setup.sh
+git clone https://github.com/dclleite/agent-coordinator.git coordinator
+cd coordinator
+scripts/setup.sh
 ```
 
 Setup creates the local files, installs the Git hooks, and looks for agent CLIs.
@@ -75,6 +70,9 @@ Each worker writes a handoff to the task record, which wakes the receiving threa
 Between those gates, agents proceed on their own.
 Every merge step checks for a hold.
 
+Write only in the coordinator's thread.
+A message typed into a sub-coordinator's or worker's thread is still recorded, and the reply links you back to the main thread.
+
 ## Providers and models
 
 A provider is one account of an agent program, such as Claude Code or Codex, or a local model launcher.
@@ -99,8 +97,8 @@ For a company-only project, set its scope to accept only company accounts.
 
 | `ACCOUNT_BOUNDARY` mode | Where agents can start |
 |---|---|
-| `strict` (default) | A start also respects restrictions from task records reachable alongside the requested folder. |
-| `light` | Eligible folders alongside restricted records can host agents, while the records and shared data root stay restricted. |
+| `strict` (default) | A personal agent cannot start in any folder from which company task records are reachable. |
+| `light` | Only the folders that hold company records or restricted routes refuse a personal agent; the folders beside them accept it. |
 
 Set the mode in the data root's `config/boundary.conf`.
 If company records in the default data root block a personal provider from starting in the coordinator's checkout, you can move the data root outside the checkout with `scripts/data-root.sh`.
