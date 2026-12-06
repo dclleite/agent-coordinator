@@ -52,7 +52,7 @@ fill() {
 # A brief number taken with an exclusive create, so two dispatches never write the same file.
 claim_brief() {
   local d=$1/briefs last n
-  mkdir -p "$d"
+  mkdir -p "$d" && [ -w "$d" ] || return 1
   last=$(ls -a "$d" | sed -n -e 's/^\([0-9][0-9]*\)-.*/\1/p' -e 's/^\.claim-\([0-9][0-9]*\)$/\1/p' | sort -n | tail -1)
   n=$(( 10#${last:-0} + 1 ))
   until ( set -C; : > "$d/.claim-$(printf '%02d' "$n")" ) 2>/dev/null; do n=$((n + 1)); done
@@ -134,16 +134,18 @@ select_brief() {
 prepare() {
   local dir=$1 role=$2 provider=$3 model=$4 effort=$5 send=$6 ctx=$7 name nn brief title msg
   name=$(name_of "$dir")
-  nn=$(claim_brief "$dir")
+  nn=$(claim_brief "$dir") || { echo "cannot claim a brief number in $dir/briefs" >&2; return 1; }
   if [ "$role" = sub-coordinator ]; then brief=$dir/briefs/$nn-sub-coordinator.md; else brief=$dir/briefs/$nn-fast-worker.md; fi
   "$SCRIPTS/brief-build.sh" --for "$provider" "$dir" "$ctx" > "$brief" || { rm -f "$brief"; echo "brief not built" >&2; return 1; }
   "$SCRIPTS/brief-check.sh" "$dir" "$brief" || { rm -f "$brief"; echo "brief does not verify: nothing to send" >&2; return 1; }
   # Never the folder's name: "<task> · sub-coordinator · coordinator" read as the coordinator's own thread.
   title="$name · $role · brief $nn"
   msg="Your brief is the file $brief. Read it whole before anything else, run $ROOT/scripts/brief-check.sh $dir $brief and stop if it fails, then do what it says."
-  local tmp; tmp=$(mktemp "$dir/.dispatch.XXXXXX") || die 1 "cannot write in $dir"
-  printf 'role=%s\nprovider=%s\nmodel=%s\neffort=%s\nbrief=%s\nsend_to=%s\n' \
-    "$role" "$provider" "$model" "$effort" "$brief" "$send" > "$tmp" && mv "$tmp" "$dir/.dispatch"
+  local tmp; tmp=$(mktemp "$dir/.dispatch.XXXXXX") || { rm -f "$brief"; echo "cannot write in $dir" >&2; return 1; }
+  if ! { printf 'role=%s\nprovider=%s\nmodel=%s\neffort=%s\nbrief=%s\nsend_to=%s\n' \
+      "$role" "$provider" "$model" "$effort" "$brief" "$send" > "$tmp" && mv "$tmp" "$dir/.dispatch"; }; then
+    rm -f "$tmp" "$brief"; echo "the dispatch record was not saved: nothing to send" >&2; return 1
+  fi
   printf 'task_dir=%s\nbrief=%s\nrole=%s\nprovider=%s\ninstance=%s\nmodel=%s\neffort_option=%s\neffort=%s\ntitle=%s\nmessage=%s\n' \
     "$dir" "$brief" "$role" "$provider" "$(provider_col "$provider" 3)" "$model" "$(provider_col "$provider" 4)" \
     "$effort" "$title" "$msg"
@@ -173,13 +175,15 @@ model_of() { # <provider> <tier>: sets MODEL and EFFORT
   MODEL=${r%%	*} EFFORT=${r#*	}
 }
 
+# stop_sub <task-dir> <reason>: records the stop, then names the thread and stops a headless one; status 1, and
+# nothing named or stopped, when the records cannot be written.
 stop_sub() {
   local dir=$1 reason=$2
+  "$SCRIPTS/ledger.sh" "$dir" decision "sub-coordinator $SUB_PROVIDER thread $SUB_THREAD $reason: stopped, a new one is prepared" || return 1
+  "$SCRIPTS/agent-set.sh" "$dir" "$SUB_THREAD" state stopped || return 1
   echo "stop_thread=$SUB_THREAD"
   # A headless agent is this coordinator's own process.
   case "$SUB_THREAD" in pid:*) "$SCRIPTS/live.sh" --stop "$SUB_THREAD" >/dev/null 2>&1 ;; esac
-  "$SCRIPTS/agent-set.sh" "$dir" "$SUB_THREAD" state stopped || exit $?
-  "$SCRIPTS/ledger.sh" "$dir" decision "sub-coordinator $SUB_PROVIDER thread $SUB_THREAD $reason: stopped, a new one is prepared" || exit $?
   SUB_THREAD=""
 }
 
@@ -318,12 +322,18 @@ case "$cmd" in
       [ -z "$question" ] || set -- "$@" --question "$question"
       n=$("$SCRIPTS/request-add.sh" "$@" < "$MSG") || exit $?
     fi
-    if ! prepare "$dir" sub-coordinator "$provider" "$MODEL" "$EFFORT" "$send" "$BRIEF_CONTEXT"; then
-      # The request changed between the check and the build (another writer): the message stays recorded once.
+    # From here the message is recorded: every failure names its number, for a retry that does not append it again
+    # (the request may have changed between the check and the build, or a record could not be written).
+    retry="retry with dispatch.sh add $(printf '%q' "$dir") --recorded $n${ctx:+ --context $(printf '%q' "$ctx")}"
+    if ! prepared_out=$(prepare "$dir" sub-coordinator "$provider" "$MODEL" "$EFFORT" "$send" "$BRIEF_CONTEXT"); then
       echo "recorded_msg=$n"
-      die 1 "msg $n is recorded but its brief was refused: retry with dispatch.sh add $dir --recorded $n"
+      die 1 "msg $n is recorded but its brief was not prepared: $retry"
     fi
-    [ -z "$stop" ] || stop_sub "$dir" "$stop"
+    if [ -n "$stop" ] && ! stop_sub "$dir" "$stop"; then
+      echo "recorded_msg=$n"
+      die 1 "msg $n is recorded but the old sub-coordinator's stop could not be recorded: $retry"
+    fi
+    printf '%s\n' "$prepared_out"
     COMPLETE=1 ;;
   launched)
     [ $# -eq 2 ] && [ -n "$2" ] || die 2 "$usage"

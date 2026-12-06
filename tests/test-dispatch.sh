@@ -237,3 +237,20 @@ cp "$T/scopes" "$COORD_DATA/config/scopes.tsv"
 out=$($S2/dispatch.sh add "$R" --recorded "$((n + 1))" --context "$T/pasted" < /dev/null 2>/dev/null)
 eq "the retry replaces it and only then stops it" "claude thr_codex stopped" \
   "$(val provider "$out") $(val stop_thread "$out") $(awk -F'\t' '$8=="thr_codex" {print $11}' "$R/agents.tsv")"
+# The dispatch record cannot be saved: nothing is reported as prepared, nothing is stopped, and the recorded message
+# is named for a retry that keeps the context.
+out=$(printf 'r3\n' | $S2/dispatch.sh new personal - race3 "Race 3" 2>/dev/null); R3=$(val task_dir "$out")
+$S2/dispatch.sh launched "$R3" thr_codex3 >/dev/null
+mkdir -p "$T/failmv"
+printf '#!/bin/bash\ncase "${@: -1}" in */.dispatch) exit 1 ;; esac\nexec /bin/mv "$@"\n' > "$T/failmv/mv"; chmod +x "$T/failmv/mv"
+n=$(grep -c '^<!-- msg ' "$R3/request.md")
+out=$(printf 'r3 more\n' | PATH="$T/failmv:$PATH" $S2/dispatch.sh add "$R3" --context "$T/pasted" 2>"$T/save-err"); code=$?
+eq "an unsaved dispatch record fails with the message number" "1 $((n + 1))" "$code $(val recorded_msg "$out")"
+eq "no brief or message is reported" "" "$(val brief "$out")$(val message "$out")"
+eq "no thread is named to stop" "" "$(val stop_thread "$out")"
+eq "the old sub-coordinator still runs" running "$(awk -F'\t' '$8=="thr_codex3" {print $11}' "$R3/agents.tsv")"
+ok "the retry keeps the context" grep -qF -- "--recorded $((n + 1)) --context $T/pasted" "$T/save-err"
+out=$($S2/dispatch.sh add "$R3" --recorded "$((n + 1))" --context "$T/pasted" < /dev/null 2>/dev/null)
+eq "the retry saves it and only then stops the old one" "claude thr_codex3 stopped" \
+  "$(val provider "$out") $(val stop_thread "$out") $(awk -F'\t' '$8=="thr_codex3" {print $11}' "$R3/agents.tsv")"
+eq "the saved record names the retry's brief" "$(val brief "$out")" "$(sed -n 's/^brief=//p' "$R3/.dispatch")"
