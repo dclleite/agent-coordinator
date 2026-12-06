@@ -10,6 +10,14 @@ cp "$ROOT/config/boundary.example.conf" "$F"
 fails 1 "explicit strict still checks company records" $R check codex "$FIX"
 printf 'ACCOUNT_BOUNDARY=unknown\n' > "$F"
 fails 2 "invalid mode stops routing" $R check codex "$FIX"
+for bad in 'ACCOUNT_BOUNDARY = light' ' ACCOUNT_BOUNDARY=light' 'export ACCOUNT_BOUNDARY=light' \
+  $'\357\273\277ACCOUNT_BOUNDARY=light' $'ACCOUNT_BOUNDARY=strict\nACCOUNT_BOUNDARY=light'; do
+  printf '%s\n' "$bad" > "$F"
+  fails 2 "malformed or repeated setting is refused" $R check codex "$FIX"
+  eq "boundary setting error names the file" "$F: set ACCOUNT_BOUNDARY once, to strict or light" "$($R check codex "$FIX" 2>&1)"
+done
+printf '  # ACCOUNT_BOUNDARY=light\n' > "$F"
+fails 1 "a commented setting keeps the strict default" $R check codex "$FIX"
 printf 'ACCOUNT_BOUNDARY=light\n' > "$F"
 
 mkdir "$FIX/scripts" "$_TMPROOT/standalone"

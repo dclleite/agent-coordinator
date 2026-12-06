@@ -12,7 +12,7 @@ BOUNDARY_CONFIG=$DATA/config/boundary.conf
 
 BOUNDARY=strict
 if [ -f "$BOUNDARY_CONFIG" ]; then
-  setting=$(awk -F= '$1=="ACCOUNT_BOUNDARY"' "$BOUNDARY_CONFIG") || die 2 "cannot read $BOUNDARY_CONFIG"
+  setting=$(awk '!/^[[:space:]]*#/ && /ACCOUNT_BOUNDARY/' "$BOUNDARY_CONFIG") || die 2 "cannot read $BOUNDARY_CONFIG"
   case "$setting" in
     ''|ACCOUNT_BOUNDARY=strict) ;;
     ACCOUNT_BOUNDARY=light) BOUNDARY=light ;;
