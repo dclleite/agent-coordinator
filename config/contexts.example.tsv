@@ -1,0 +1,3 @@
+# context	account kind	env file (- for none)	scopes (comma-separated)	config directories (NAME=path, one per column)
+company	company	~/.config/coordinator/company.env	company	GLAB_CONFIG_DIR=~/.config/coordinator/company/glab	GH_CONFIG_DIR=~/.config/coordinator/company/gh	GOOGLE_WORKSPACE_CLI_CONFIG_DIR=~/.config/coordinator/company/gws
+personal	personal	~/.config/coordinator/personal.env	personal	GLAB_CONFIG_DIR=~/.config/coordinator/personal/glab	GH_CONFIG_DIR=~/.config/coordinator/personal/gh	GOOGLE_WORKSPACE_CLI_CONFIG_DIR=~/.config/coordinator/personal/gws

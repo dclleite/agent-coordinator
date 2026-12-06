@@ -4,10 +4,28 @@ set -u
 . "$(dirname "$0")/lib.sh"
 [ $# -ge 3 ] && [ -n "$1" ] && [ "$2" = -- ] || die 2 "usage: agent-env.sh <provider> -- <command> [arg ...]"
 provider=$1; shift 2
-[ "$(kind_of "$provider")" != company ] || exec "$@"
+account_kind=$(kind_of "$provider")
+launch=("$@")
+context_unset=()
+. "$SCRIPTS/context-config.sh"
+if [ -e "$CONTEXTS" ] || [ -L "$CONTEXTS" ]; then
+  context_config
+  command -v zsh >/dev/null 2>&1 || die 2 "zsh is required for terminal launches with contexts"
+  # The template may use Bash or start its CLI directly. Resolve the context first, in its working directory.
+  cd -- "${AGENT_DIR:-$PWD}" || die 2 "cannot enter the agent's working directory"
+  launch=(zsh -c 'exec "$@"' coord-agent "$@")
+  for dirs in "${CONTEXT_DIRS[@]}"; do
+    while IFS= read -r entry; do
+      [ -z "$entry" ] || context_unset+=(-u "${entry%%=*}")
+    done <<< "$dirs"
+  done
+fi
+if [ "$account_kind" = company ]; then
+  exec env ${context_unset[@]+"${context_unset[@]}"} COORD_ACCOUNT_KIND="$account_kind" "${launch[@]}"
+fi
 
 list=$DATA/config/agent-env-unset.conf
-unset_args=(-u BASH_ENV -u ENV)
+unset_args=(-u BASH_ENV -u ENV ${context_unset[@]+"${context_unset[@]}"})
 if [ -e "$list" ] || [ -L "$list" ]; then
   [ -f "$list" ] && [ -r "$list" ] || die 2 "cannot read $list"
   line=0
@@ -25,4 +43,4 @@ trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 mkdir "$config_dir/glab" "$config_dir/acli" || die 2 "cannot create private CLI configuration directories"
-env "${unset_args[@]}" GLAB_CONFIG_DIR="$config_dir/glab" ACLI_CONFIG_DIR="$config_dir/acli" "$@"
+env "${unset_args[@]}" COORD_ACCOUNT_KIND="$account_kind" GLAB_CONFIG_DIR="$config_dir/glab" ACLI_CONFIG_DIR="$config_dir/acli" "${launch[@]}"

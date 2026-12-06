@@ -1,5 +1,5 @@
 #!/bin/bash
-# route.sh provider|scope <path> | check <provider> <path> | check-task <provider> <task-dir>
+# route.sh provider|scope|context <path> | check <provider> <path> | check-task <provider> <task-dir>
 #          | pick <task-dir> [<repo>] | candidates <task-dir> [<repo>] | accepts <scope> | worktree-home
 set -u
 . "$(dirname "$0")/lib.sh"
@@ -67,7 +67,7 @@ lookup() {
   routes | P=$1 awk -F'\t' 'BEGIN { p=tolower(ENVIRON["P"]) }
     $1=="*" { dp=$2; ds=$3; next }
     { pre=tolower($1) }
-    p==pre || index(p, pre"/")==1 { if (length($1) > best) { best=length($1); bp=$2; bs=$3 } }
+    p==pre || index(p, pre"/")==1 || pre=="/" { if (length($1) > best) { best=length($1); bp=$2; bs=$3 } }
     END { if (best) print bp"\t"bs; else print dp"\t"ds }'
 }
 
@@ -207,16 +207,16 @@ check_contained_scopes() {
   done
 }
 
-# A linked worktree also carries the scope of its main checkout, wherever the worktree was placed.
-check_worktree_origin() {
-  local dir=$2 git_dirs main row scope
+# Print the main checkout of a linked worktree, wherever the worktree was placed.
+worktree_origin() {
+  local dir=$1 git_dirs main
   while [ ! -d "$dir" ]; do dir=$(dirname "$dir"); done
   if ! git_dirs=$(git -C "$dir" rev-parse --git-dir --git-common-dir 2>/dev/null); then
     # A missing Git command or stale worktree metadata cannot make the source eligible.
     while :; do
       [ ! -d "${dir%/}/.git" ] || break
       if [ -e "${dir%/}/.git" ] || [ -L "${dir%/}/.git" ]; then
-        die 1 "refused: cannot verify the Git checkout for '$2'"
+        die 1 "refused: cannot verify the Git checkout for '$1'"
       fi
       [ "$dir" != / ] || break
       dir=$(dirname "$dir")
@@ -225,9 +225,66 @@ check_worktree_origin() {
   fi
   [ "${git_dirs%%$'\n'*}" != "${git_dirs#*$'\n'}" ] || return 0
   main=$(git -C "$dir" worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')
-  [ -n "$main" ] && main=$(resolve "$main") || die 1 "refused: cannot resolve the main checkout for '$2'"
+  [ -n "$main" ] && main=$(resolve "$main") || die 1 "refused: cannot resolve the main checkout for '$1'"
+  printf '%s\n' "$main"
+}
+
+check_worktree_origin() {
+  local main row scope
+  main=$(worktree_origin "$2") || exit $?
+  [ -n "$main" ] || return 0
   row=$(lookup "$main"); scope=${row##*	}
   refuse_kind "$1" "$(accepts_of "$scope")" "$main ($scope scope), the main checkout of $2"
+}
+
+context_of_path() {
+  local row context idx main origin roots base company
+  row=$(lookup "$1"); context=$(context_for_scope "${row##*$'\t'}")
+  if idx=$(context_index "$context") && [ "${CONTEXT_KINDS[idx]}" = company ]; then
+    printf '%s\n' "$context"; return
+  fi
+  main=$(worktree_origin "$1") || exit $?
+  if [ -n "$main" ]; then
+    row=$(lookup "$main"); origin=$(context_for_scope "${row##*$'\t'}")
+    if idx=$(context_index "$origin") && [ "${CONTEXT_KINDS[idx]}" = company ]; then
+      printf '%s\n' "$origin"; return
+    fi
+  fi
+  roots=$(company_worktree_roots) || exit $?
+  while IFS=$'\t' read -r base company; do
+    if under "$(lower "$1")" "$base"; then printf '%s\n' "$company"; return; fi
+  done <<< "$roots"
+  [ -n "$context" ] || die 1 "no context for the routed scope of '$1'"
+  printf '%s\n' "$context"
+}
+
+# Prefixes for the hook, in route lookup order, followed by configured company worktree roots.
+context_routes() {
+  local rows roots base scope ctx
+  roots=$(company_worktree_roots) || exit $?
+  rows=$(routes | LC_ALL=C awk -F'\t' '$1=="*" { fallback=$3; next }
+    { print length($1) "\t" NR "\t" $1 "\t" $3 } END { if (fallback!="") print "0\t0\t*\t" fallback }' |
+    LC_ALL=C sort -t $'\t' -k1,1nr -k2,2n | cut -f3-)
+  while IFS=$'\t' read -r base scope; do
+    [ -n "$base" ] || continue
+    ctx=$(context_for_scope "$scope")
+    printf 'route\t%s\t%s\n' "$base" "${ctx:--}"
+  done <<< "$rows"
+  while IFS=$'\t' read -r base ctx; do
+    [ -z "$base" ] || printf 'root\t%s\t%s\n' "$base" "$ctx"
+  done <<< "$roots"
+  return 0
+}
+
+check_context_scopes() {
+  local scope ctx idx
+  while IFS= read -r scope; do
+    [ "$(accepts_of "$scope")" = company ] || continue
+    ctx=$(context_for_scope "$scope")
+    if ! idx=$(context_index "$ctx") || [ "${CONTEXT_KINDS[idx]}" != company ]; then
+      die 2 "$CONTEXTS: scope $scope requires a company context"
+    fi
+  done < <(routes | cut -f3 | sort -u)
 }
 
 check_path() {
@@ -364,8 +421,20 @@ worktree_home() {
 }
 
 cmd=${1:-}
-usage="usage: route.sh provider|scope <path> | check <provider> <path> | check-task <provider> <task-dir> | pick|candidates <task-dir> [<repo>] | accepts <scope> | worktree-home"
+usage="usage: route.sh provider|scope|context <path> | check <provider> <path> | check-task <provider> <task-dir> | pick|candidates <task-dir> [<repo>] | accepts <scope> | worktree-home"
 case "$cmd" in
+  context|context-routes)
+    . "$SCRIPTS/context-config.sh"
+    context_config
+    check_context_scopes
+    if [ "$cmd" = context-routes ]; then
+      [ $# -eq 1 ] || die 2 "usage: route.sh context-routes"
+      context_routes
+    else
+      [ $# -eq 2 ] && [ -n "$2" ] || die 2 "usage: route.sh context <path>"
+      real=$(resolve "$2") || die 1 "cannot resolve '$2'"
+      context_of_path "$real"
+    fi ;;
   provider|scope)
     [ $# -eq 2 ] && [ -n "$2" ] || die 2 "usage: route.sh $cmd <path>"
     real=$(resolve "$2") || die 1 "cannot resolve '$2': '..' through a folder that does not exist"

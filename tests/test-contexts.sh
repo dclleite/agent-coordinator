@@ -1,0 +1,95 @@
+. "$(dirname "$0")/lib.sh"; mktask; S=$ROOT/scripts
+T=$_TMPROOT; WT="$T/external worktree"; WR="$T/runtime/worktrees"; XD="$T/zsh profile"
+mkdir -p "$WR/nested" "$XD" "$T/codex home/shell_snapshots"
+git -C "$CO" init -q
+git -C "$CO" -c user.name=Fixture -c user.email=fixture@example.invalid commit --allow-empty -qm initial
+git -C "$CO" worktree add -qd "$WT"
+ln -s "$CO" "$T/company-alias"
+printf '%s\n' "$WR" > "$COORD_DATA/config/worktree-roots.txt"
+company_env="$T/company env"; personal_env="$T/personal's env"
+printf '  export FIXTURE_COMPANY_TOKEN="company test value"\n' > "$company_env"
+printf 'export FIXTURE_PERSONAL_TOKEN="personal test value"\n' > "$personal_env"
+for pair in claude:company codex:personal localmodel:local missing:personal; do
+  eq "terminal launch marks ${pair%%:*}" "${pair#*:}" \
+    "$(COORD_ACCOUNT_KIND=incorrect "$S/agent-env.sh" "${pair%%:*}" -- printenv COORD_ACCOUNT_KIND)"
+done
+{
+  printf 'work\tcompany\t%s\tcompany\tGLAB_CONFIG_DIR=%s\tGOOGLE_WORKSPACE_CLI_CONFIG_DIR=%s\n' \
+    "$company_env" "$T/company glab" "$T/company gws"
+  printf 'home\tpersonal\t%s\tpersonal\tGLAB_CONFIG_DIR=%s\tGOOGLE_WORKSPACE_CLI_CONFIG_DIR=%s\n' \
+    "$personal_env" "$T/personal glab" "$T/personal gws"
+} > "$COORD_DATA/config/contexts.tsv"
+
+eq 'a company folder uses its named context' work "$("$S/route.sh" context "$CO/team")"
+eq 'a symlink follows the physical company path' work "$("$S/route.sh" context "$T/company-alias/team")"
+eq 'a detached worktree follows its main checkout' work "$("$S/route.sh" context "$WT/subfolder")"
+eq 'a configured company worktree home applies to its descendants' work "$("$S/route.sh" context "$WR/nested")"
+eq 'personal folder' home "$("$S/route.sh" context "$PE/app")"
+eq 'the coordinator folder follows its routed scope' home "$("$S/route.sh" context "$FIX")"
+eq 'prefix uses directory boundaries' home "$("$S/route.sh" context "$CO-other")"
+
+if ! command -v zsh >/dev/null 2>&1; then echo 'zsh unavailable, skipping the shell startup checks'; exit; fi
+if "$S/contexts.sh" hook > "$XD/hook.zsh"; then
+  ok 'generated hook contains no fixture values' sh -c '! grep -q "test value" "$1"' _ "$XD/hook.zsh"
+else
+  ok 'generated hook' false
+  exit
+fi
+printf 'source %q\n' "$XD/hook.zsh" > "$XD/.zshenv"
+cp "$XD/.zshenv" "$XD/pristine"
+
+probe() {
+  local at=$1 kind=$2 opts=$3; shift 3
+  (cd "$at" && export ZDOTDIR="$XD" FIXTURE_COMPANY_TOKEN='inherited company value' &&
+    unset COORD_ACCOUNT_KIND &&
+    if [ "$kind" = unset ]; then zsh "$opts" "$@"; else COORD_ACCOUNT_KIND=$kind zsh "$opts" "$@"; fi)
+}
+show='print -r -- "${FIXTURE_COMPANY_TOKEN-unset}|${FIXTURE_PERSONAL_TOKEN-unset}|${GLAB_CONFIG_DIR-unset}|${GOOGLE_WORKSPACE_CLI_CONFIG_DIR-unset}"'
+company="company test value|unset|$T/company glab|$T/company gws"
+personal="unset|personal test value|$T/personal glab|$T/personal gws"
+empty='unset|unset|unset|unset'
+
+eq 'company shell in company folder' "$company" "$(probe "$CO/team" company -c "$show")"
+eq 'company shell in personal folder' "$personal" "$(probe "$PE" company -c "$show")"
+eq 'company shell in a detached worktree' "$company" "$(probe "$WT" company -c "$show")"
+eq 'company shell in a configured worktree home' "$company" "$(probe "$WR/nested" company -c "$show")"
+eq 'untagged interactive shell in company folder' "$company" "$(probe "$CO" unset -ic "$show")"
+eq 'untagged non-interactive shell in company folder' "$empty" "$(probe "$CO" unset -c "$show")"
+for kind in personal local; do
+  eq "$kind shell in company folder" "$empty" "$(probe "$CO" "$kind" -c "$show")"
+  eq "$kind shell in company worktree" "$empty" "$(probe "$WT" "$kind" -c "$show")"
+  eq "$kind shell in personal folder" "$personal" "$(probe "$PE" "$kind" -c "$show")"
+  eq "$kind interactive shell cannot bypass the veto" "$empty" "$(probe "$CO" "$kind" -ic "$show")"
+done
+eq 'company shell switches contexts on cd' "$company
+$personal
+$company" "$(probe "$CO" company -c "$show; cd \"\$1\"; $show; cd \"\$2\"; $show" _ "$PE" "$WT")"
+eq 'personal shell clears and restores personal config on cd' "$personal
+$empty
+$personal" "$(probe "$PE" personal -c "$show; cd \"\$1\"; $show; cd \"\$2\"; $show" _ "$CO" "$FIX")"
+launch() {
+  ZDOTDIR="$XD" AGENT_DIR="$1" FIXTURE_COMPANY_TOKEN='inherited company value' \
+    GOOGLE_WORKSPACE_CLI_CONFIG_DIR="$T/company gws" "$S/agent-env.sh" "$2" -- \
+    bash -c 'printf "%s|%s|%s\n" "$COORD_ACCOUNT_KIND" "${FIXTURE_COMPANY_TOKEN-unset}" "${GOOGLE_WORKSPACE_CLI_CONFIG_DIR-unset}"'
+}
+eq 'the company terminal launcher activates company credentials before Bash' "company|company test value|$T/company gws" "$(launch "$CO" claude)"
+eq 'the personal terminal launcher applies personal config before Bash' "personal|unset|$T/personal gws" "$(launch "$PE" codex)"
+eq 'the personal terminal launcher clears a company CLI selector before Bash' 'personal|unset|unset' "$(launch "$CO" codex)"
+
+verify() { ZDOTDIR="$XD" "$S/verify.sh" --contexts "$CO" "$PE" "$T/codex home"; }
+ok 'verify passes on a clean startup and snapshot' verify
+printf 'export FIXTURE_COMPANY_TOKEN="snapshot fixture only"\n' > "$T/codex home/shell_snapshots/saved.sh"
+fails 1 'verify rejects a snapshot leak' verify
+eq 'snapshot check prints the name only' 'mismatch: Codex shell snapshot names FIXTURE_COMPANY_TOKEN' "$(verify)"
+rm "$T/codex home/shell_snapshots/saved.sh"
+printf 'export FIXTURE_COMPANY_TOKEN="startup fixture only"\n' >> "$XD/.zshenv"
+fails 1 'verify rejects an export after the hook' verify
+out=$(verify)
+eq 'startup check prints the names only' 'mismatch: personal shell in the company path carries FIXTURE_COMPANY_TOKEN
+mismatch: personal shell in the personal path carries FIXTURE_COMPANY_TOKEN' "$out"
+cp "$XD/pristine" "$XD/.zshenv"
+
+printf 'export FIXTURE_NEW_TOKEN="new fixture only"\n' >> "$company_env"
+eq 'a stale hook never adds an export it cannot later clear' "$empty" "$(probe "$CO" company -c "$show")"
+printf 'work\tpersonal\t-\tcompany\n' > "$COORD_DATA/config/contexts.tsv"
+fails 2 'a company-only scope cannot use a personal context' "$S/contexts.sh" hook

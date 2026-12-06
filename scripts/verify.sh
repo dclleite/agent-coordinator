@@ -1,10 +1,15 @@
 #!/bin/bash
 # verify.sh [<task-dir>|--all]  ->  one line per place a task record disagrees with the tracker or the merge-request host
+# verify.sh --contexts <company-path> <personal-path> [<codex-home>]  ->  local shell and snapshot checks
 # Open tasks by default; --all adds the closed ones. Read-only: it never writes the tracker, the host or the records.
 # Exit 0 when nothing disagrees, 1 when something does; a ticket or MR that could not be asked reads unknown, never a mismatch.
 set -u
 . "$(dirname "$0")/lib.sh"
-usage="usage: verify.sh [<task-dir>|--all]"
+if [ "${1:-}" = --contexts ]; then
+  shift
+  exec "$SCRIPTS/contexts.sh" verify "$@"
+fi
+usage="usage: verify.sh [<task-dir>|--all] | --contexts <company-path> <personal-path> [<codex-home>]"
 [ $# -le 1 ] || die 2 "$usage"
 conf=$DATA/config/verify.tsv
 secs=${VERIFY_TIMEOUT_SEC:-15}

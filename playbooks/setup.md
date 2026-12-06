@@ -39,6 +39,29 @@ A second account of a program needs no rows: `model.sh` uses its driver's. A mod
 A local model is a provider of kind `local`: an agent program pointed at a server on this machine. A loaded model holds memory: it is the `local-models` row of `config/resources.tsv`.
 `scripts/providers.sh import <file>` adds what the runtime lists and the rest stays the person's: say which rows it added, and that their account is `unknown` until the person sets it.
 
+### Shell account contexts
+
+Use this optional zsh setup to select credentials and CLI sessions by working directory. Each row in the data root's `config/contexts.tsv` maps one or more routing scopes to a context. Copy `config/contexts.example.tsv`, keep its tab separators, and replace the scope names and paths. Use `-` for a context without an env file. Add config directory columns as needed, one `NAME=path` per column. Check the mapping with `scripts/route.sh context <path>`.
+
+1. Create `~/.config/coordinator/` and private env files there with mode `600`. Move the credential exports out of the global startup files and into the env file for the matching account. Use comments, blank lines and one `export NAME=value` per line. Keep `COORD_ACCOUNT_KIND` in the provider settings. Add the company export names, one per line, to the data root's `config/agent-env-unset.conf` so the terminal launcher also strips them before starting a personal or local agent directly.
+2. Move any company CLI session out of its default directory into the company directory named in the table. For `glab`, move the company configuration into the company `GLAB_CONFIG_DIR`. For Google Workspace, keep separate `GOOGLE_WORKSPACE_CLI_CONFIG_DIR` directories and run `gws auth login` with the desired account in each. Keep `gws` on the `PATH` used by agent shells. Point `GH_CONFIG_DIR` at the corresponding GitHub configuration. For a CLI with one global session, such as `acli`, use the company session only from company work or configure an account-specific wrapper if your CLI supports it.
+3. Company worktrees inherit the context of their main checkouts. A root listed in the data root's `config/worktree-roots.txt` also uses the single company context, so list only roots reserved for company work. Keep shared and personal worktree locations outside that list and use Git's linked worktrees in those locations.
+4. From the coordinator checkout, generate the hook and source it near the end of `~/.zshenv` (or `$ZDOTDIR/.zshenv` if set).
+
+   ```sh
+   coord_hook=$(mktemp "$HOME/.config/coordinator/context-hook.XXXXXX")
+   scripts/contexts.sh hook > "$coord_hook" && mv "$coord_hook" "$HOME/.config/coordinator/context-hook.zsh"
+   ```
+
+   ```zsh
+   [[ ! -r "$HOME/.config/coordinator/context-hook.zsh" ]] || source "$HOME/.config/coordinator/context-hook.zsh"
+   ```
+
+   Generate the hook again and restart the affected shells after changing routing, context paths or export names. New linked worktrees are detected on entry. The generated file contains paths and variable names. Keep it outside the checkout along with the env files.
+5. Set `COORD_ACCOUNT_KIND` per T3 provider instance as described in [the T3 runtime guide](../runtimes/t3.md). New terminal agents launched through `dispatch.sh` already get the account kind from `providers.tsv`. An untagged interactive zsh is treated as the developer's shell and can use the company context in a company directory.
+6. In the personal Codex home, set `shell_snapshot = false` under `[features]` in `config.toml`. After ending the affected sessions, remove or replace old snapshots containing company exports from that home's `shell_snapshots/` directory. Add the company export names to `exclude` under `[shell_environment_policy]` for filtering of inherited variables. Restart Codex after the changes.
+7. Run `scripts/verify.sh --contexts <company-path> <personal-path> [<codex-home>]`. It checks non-interactive zsh startup under a personal provider in both directories and scans that Codex home's shell snapshots. It reports variable names only. If several Codex homes are configured, run it once per home.
+
 ### Backups
 
 `config/backup.conf` of the data root holds `destination=<absolute folder>` (required, outside `.private/`), `recipient=<key>`, and any number of `exclude=<tar pattern>` lines (`node_modules` is always left out; recorded videos are the bulk of the folder, so `exclude=*.mp4` is the usual one).

@@ -134,6 +134,12 @@ Effort is always set explicitly at launch.
 A child never runs with a broader mode than its launcher, so the coordinator's mode is the ceiling for every agent below it.
 Which mode each provider needs for each role is recorded per runtime in `runtimes/`; until a trial measures it, agents inherit the launcher's mode.
 
+### Shell account contexts
+
+The optional data-root `config/contexts.tsv` maps routing scopes to zsh environments and CLI config directories. `route.sh context` resolves paths and linked worktrees. `contexts.sh hook` compiles the path prefixes so shell startup and directory changes can apply the selection locally. A tagged shell can load a company context only with `COORD_ACCOUNT_KIND=company`. The account kind comes from the terminal launcher or the T3 provider instance. An untagged interactive shell can use the company context in company directories.
+
+Contexts steer ordinary shell and CLI use. Files remain accessible to programs running as the same operating-system user. The [setup steps](../playbooks/setup.md#shell-account-contexts) keep credential exports out of shared startup files and show how to check personal shell startup and Codex snapshots with `verify.sh --contexts`.
+
 ## The verbatim rule
 
 - `request.md` holds every message the developer wrote about the task, appended in order, unchanged.

@@ -2,7 +2,7 @@
 DOCS=("$ROOT/AGENTS.md" "$ROOT/README.md" "$ROOT/playbooks" "$ROOT/roles" "$ROOT/runtimes")
 # Every script an agent may run is named where agents read; panel.sh is named before it lands.
 for f in "$ROOT"/scripts/*.sh panel.sh; do
-  s=$(basename "$f"); case $s in lib.sh|worktree-rules.sh) continue ;; esac  # sourced, never run
+  s=$(basename "$f"); case $s in lib.sh|worktree-rules.sh|context-config.sh|context-verify.sh) continue ;; esac  # sourced, never run
   ok "$s is referenced" grep -rqF "$s" "${DOCS[@]}"
 done
 for f in intake align build status cleanup setup; do
