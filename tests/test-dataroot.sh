@@ -20,6 +20,14 @@ eq "pick: a personal task's sub-coordinator may be codex" codex "$($R pick "$P")
 eq "pick: a company task's sub-coordinator stays company" claude "$($R pick "$D")"
 awk -F'\t' -v OFS='\t' '{ $3 = $1 } 1' "$H/config/providers.tsv" > "$H/p" && mv "$H/p" "$H/config/providers.tsv"
 ok "candidates in the folder include codex" grep -qx codex <<< "$($R candidates "$P" 2>/dev/null)"
+# A folder above the data root reaches its records: the folder holding it, a home, a repository.
+fails 1 "codex refused at a folder that holds the data root" $R check codex "$_TMPROOT"
+ok "a folder beside the data root still accepts codex" $R check codex "$PE"
+$S/task-set.sh "$P" repositories "$_TMPROOT" >/dev/null
+fails 1 "check-task: a repository that holds the data root refuses codex" $R check-task codex "$P"
+$S/task-set.sh "$P" repositories "$FIX" >/dev/null
+ok "check-task: the coordinator's folder is judged where the agent runs" $R check-task codex "$P"
+$S/task-set.sh "$P" repositories "" >/dev/null
 
 # A company task folder in the coordinator's folder blocks it again, and task-new refuses to add to it.
 mkdir -p "$L/tasks/company/ACME-2-x"; cp "$D/task.md" "$L/tasks/company/ACME-2-x/task.md"
@@ -111,6 +119,15 @@ ok "dry run warns about running agents" grep -q "^warn: agents still running.*AC
 
 fails 2 "refused while COORD_DATA is set" env COORD_DATA=$L $S/data-root.sh move "$H"
 fails 1 "refused inside the coordinator's folder" $S/data-root.sh move "$FIX/elsewhere"
+if git --version >/dev/null 2>&1; then
+  git init -q "$_TMPROOT/repo"
+  fails 1 "refused inside a repository" $S/data-root.sh move "$_TMPROOT/repo/data"
+  ok "the refusal names the repository" sh -c "'$S/data-root.sh' move '$_TMPROOT/repo/data' 2>&1 | grep -q 'inside the repository'"
+fi
+mkdir -p "$_TMPROOT/wts"; printf 'COORD_WORKTREES=%s/wts\n' "$_TMPROOT" > "$L/config/worktrees.conf"
+fails 1 "refused inside the worktree home" $S/data-root.sh move "$_TMPROOT/wts/data"
+ok "the refusal names the worktree home" sh -c "'$S/data-root.sh' move '$_TMPROOT/wts/data' 2>&1 | grep -q 'inside the worktree home'"
+rm "$L/config/worktrees.conf"
 mkdir -p "$_TMPROOT/full"; : > "$_TMPROOT/full/x"
 fails 1 "refused into a folder that is not empty" $S/data-root.sh move "$_TMPROOT/full"
 mkdir -p "$L/panel"; sleep 30 & sp=$!; echo "$sp" > "$L/panel/pid"

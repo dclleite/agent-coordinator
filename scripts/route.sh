@@ -161,13 +161,25 @@ roots_reaching() {
   done
 }
 
+# narrow_below <path> <accepted>: the accepted kinds, narrowed by the scopes with records in each data root that lies
+# under <path>; an agent at an ancestor of a data root (a home folder, a repository holding it) can read it.
+narrow_below() {
+  local low r d s acc=$2
+  low=$(lower "${1%/}")
+  for r in "${DATA_ROOTS[@]}"; do
+    d=$(resolve "$r") || continue
+    case "$(lower "$d")/" in "$low"/*) for s in $(busy_scopes "$r"); do acc=$(intersect "$acc" "$(accepts_of "$s")"); done ;; esac
+  done
+  echo "$acc"
+}
+
 refuse_kind() { # <provider> <accepted> <where>
   local kind; kind=$(kind_of "$1")
   has_kind "$kind" "$2" || die 1 "refused: $1 ($kind account) must not run for $3 (accepts: ${2:-nothing})"
 }
 
 check_path() {
-  local real row scope acc s r
+  local real row scope acc s r n
   real=$(resolve "$2") || die 1 "refused: cannot resolve '$2'"
   row=$(lookup "$real"); scope=${row##*	}
   acc=$(accepts_of "$scope")
@@ -177,7 +189,9 @@ check_path() {
     done < <(roots_reaching "$real")
     refuse_kind "$1" "$acc" "the coordinator's folder $real while records of its scopes exist"
   else
-    refuse_kind "$1" "$acc" "$real ($scope scope)"
+    n=$(narrow_below "$real" "$acc")
+    if [ "$n" = "$acc" ]; then refuse_kind "$1" "$acc" "$real ($scope scope)"
+    else refuse_kind "$1" "$n" "$real ($scope scope), which holds a data root with records of other scopes"; fi
   fi
 }
 
@@ -205,7 +219,7 @@ task_repos() {
 }
 
 check_task() {
-  local s r real row sc
+  local s r real row sc acc
   s=$(task_scope "$2") || exit $?
   refuse_kind "$1" "$(accepts_of "$s")" "a $s task"
   while IFS= read -r r; do
@@ -213,7 +227,10 @@ check_task() {
     case "$r" in "~") r=${HOME:-} ;; "~/"*) r=${HOME:-}/${r#"~/"} ;; esac
     real=$(resolve "$r") || die 1 "refused: cannot resolve '$r', a repository of the task"
     row=$(lookup "$real"); sc=${row##*	}
-    refuse_kind "$1" "$(accepts_of "$sc")" "$real ($sc scope), a repository of the task"
+    acc=$(accepts_of "$sc")
+    # The coordinator's folder is judged where the agent runs (check_path), so an outside worktree of it stays open.
+    in_folder "$real" || acc=$(narrow_below "$real" "$acc")
+    refuse_kind "$1" "$acc" "$real ($sc scope), a repository of the task"
   done < <(task_repos "$2")
 }
 

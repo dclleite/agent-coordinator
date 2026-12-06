@@ -59,6 +59,11 @@ if [ "$cmd" = move ]; then
   real=$parent/$(basename "$dest")
   low=$(printf '%s' "$real/" | tr 'A-Z' 'a-z')
   case "$low" in "$(printf '%s' "$folder/" | tr 'A-Z' 'a-z')"*) die 1 "refused: $real is inside the coordinator's folder $folder" ;; esac
+  # An agent at work in a repository or a worktree home would have the records within reach.
+  top=$(git -C "$parent" rev-parse --show-toplevel 2>/dev/null) && die 1 "refused: $real is inside the repository $top"
+  if wh=$("$SCRIPTS/route.sh" worktree-home 2>/dev/null); then
+    case "$low" in "$(printf '%s' "$wh/" | tr 'A-Z' 'a-z')"*) die 1 "refused: $real is inside the worktree home $wh" ;; esac
+  fi
   if [ "$DATA" != "$LOCAL_DATA" ]; then
     # Already split: only sort scope folders that sit on the wrong side back into the data root.
     [ "$real" = "$(physical "$DATA")" ] || die 1 "refused: the data root is already $DATA; undo first to move it elsewhere"
