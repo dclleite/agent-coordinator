@@ -193,7 +193,18 @@ refuse_kind() { # <provider> <accepted> <where>
 check_worktree_origin() {
   local dir=$2 git_dirs main row scope
   while [ ! -d "$dir" ]; do dir=$(dirname "$dir"); done
-  git_dirs=$(git -C "$dir" rev-parse --git-dir --git-common-dir 2>/dev/null) || return 0
+  if ! git_dirs=$(git -C "$dir" rev-parse --git-dir --git-common-dir 2>/dev/null); then
+    # A missing Git command or stale worktree metadata cannot make the source eligible.
+    while :; do
+      [ ! -d "${dir%/}/.git" ] || break
+      if [ -e "${dir%/}/.git" ] || [ -L "${dir%/}/.git" ]; then
+        die 1 "refused: cannot verify the Git checkout for '$2'"
+      fi
+      [ "$dir" != / ] || break
+      dir=$(dirname "$dir")
+    done
+    return 0
+  fi
   [ "${git_dirs%%$'\n'*}" != "${git_dirs#*$'\n'}" ] || return 0
   main=$(git -C "$dir" worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')
   [ -n "$main" ] && main=$(resolve "$main") || die 1 "refused: cannot resolve the main checkout for '$2'"

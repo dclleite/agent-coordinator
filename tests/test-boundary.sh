@@ -46,3 +46,18 @@ fails 1 "light: pick cannot fall back to a provider refused at the requested rep
 fails 1 "light: candidates refuse the worktree even when its own scope accepts codex" $R candidates "$P" "$wt"
 printf 'ACCOUNT_BOUNDARY=strict\n' > "$F"
 fails 1 "strict: a company worktree outside the company path also refuses codex" $R check codex "$wt"
+
+personal_wt="$_TMPROOT/personal worktree"
+git -C "$repo" worktree add -q --detach "$personal_wt"
+mkdir "$personal_wt/subdir"
+printf 'ACCOUNT_BOUNDARY=light\n' > "$F"
+mkdir "$_TMPROOT/no-git"
+printf '#!/bin/sh\nexit 127\n' > "$_TMPROOT/no-git/git"
+chmod +x "$_TMPROOT/no-git/git"
+fails 1 "light: a linked worktree is refused when Git cannot run" env PATH="$_TMPROOT/no-git:$PATH" $R check codex "$personal_wt/subdir"
+ok "light: an ordinary folder still passes without Git" env PATH="$_TMPROOT/no-git:$PATH" $R check codex "$PE/app"
+admin=$(git -C "$personal_wt" rev-parse --absolute-git-dir)
+mv "$admin" "$admin.moved"
+fails 1 "light: a broken linked worktree is refused from a nested path" $R check codex "$personal_wt/subdir/new"
+printf 'ACCOUNT_BOUNDARY=strict\n' > "$F"
+fails 1 "strict: a broken linked worktree is refused" $R check codex "$personal_wt"
