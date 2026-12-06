@@ -79,3 +79,16 @@ fails 2 "import: a bad row is refused" $P import "$R"
 eq "import: a refused file changes nothing" 4 "$(wc -l < "$T" | tr -d ' ')"
 rm "$COORD_DATA/config/runtime.tsv"
 fails 2 "import: no runtime list" $P import
+# Two logins of one driver: neither takes over a row whose account is set, whatever their order.
+printf 'claude\tcompany\t-\t-\t/opt/claude\t-\tclaude\n' > "$T"
+printf 'claude-personal\tclaudeAgent\tenabled\teffort\t-\nclaudeAgent\tclaudeAgent\tenabled\teffort\t-\n' > "$R"
+$P import "$R" >/dev/null 2>&1
+eq "import: two instances of a driver, the company row stays unlinked" "claude	company	-	-	/opt/claude	-	claude" "$(grep '^claude	' "$T")"
+eq "import: each instance its own unknown row" "claude-personal unknown claude-personal
+claudeAgent unknown claudeAgent" "$(awk -F'\t' '$1!="claude" {print $1, $2, $3}' "$T")"
+# One instance, but two unlinked rows of its driver: no guess either.
+printf 'claude\tcompany\t-\t-\t-\t-\tclaude\nclaude-home\tpersonal\t-\t-\t-\t-\tclaude\n' > "$T"
+printf 'claudeAgent\tclaudeAgent\tenabled\teffort\t-\n' > "$R"
+$P import "$R" >/dev/null 2>&1
+eq "import: two unlinked rows of a driver, neither linked" "- - unknown" \
+  "$(awk -F'\t' '$1=="claude" {a=$3} $1=="claude-home" {b=$3} $1=="claudeAgent" {c=$2} END {print a, b, c}' "$T")"

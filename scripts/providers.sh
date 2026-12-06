@@ -150,9 +150,9 @@ merge() { # <detected rows file>
     "$1" "$TABLE" > "$tmp" && mv "$tmp" "$TABLE"
 }
 
-# import [<file>]: the runtime's instances into the table. An instance already on a row (by instance or id), or the
-# first row of its driver with no instance yet, is linked; a new enabled one is added with account unknown.
-# No account is ever changed. The file becomes the catalog model.sh resolves "latest:" selectors against.
+# import [<file>]: the runtime's instances into the table. An instance already on a row (by instance or id) is linked;
+# by driver only when the catalog has one instance of it and the table one unlinked row of it, else a row could
+# launch another login than its account says. Any other enabled instance is added with account unknown. The file becomes the catalog model.sh resolves "latest:" selectors against.
 import_catalog() {
   local src=${1:-$CATALOG} bad
   [ -f "$src" ] || die 2 "no runtime list: write $CATALOG (runtimes/t3.md says how), then run providers.sh import"
@@ -169,15 +169,17 @@ import_catalog() {
   awk -F'\t' -v OFS='\t' '
     function drv(d) { sub(/Agent$/, "", d); return tolower(d) }
     function unset(v) { return v=="" || v=="-" }
-    NR==FNR { if ($0=="" || $0 ~ /^#/) next; ni++; ii[ni]=$1; id[ni]=drv($2); ist[ni]=$3; ie[ni]=$4; next }
+    NR==FNR { if ($0=="" || $0 ~ /^#/) next; ni++; ii[ni]=$1; id[ni]=drv($2); ist[ni]=$3; ie[ni]=$4; ninst[id[ni]]++; next }
     { line[++n]=$0; if ($0=="" || $0 ~ /^#/) skip[n]=1 }
     END {
-      for (r=1; r<=n; r++) if (!skip[r]) { split(line[r], f, "\t"); rid[r]=f[1]; rin[r]=f[3]; rdr[r]=unset(f[7]) ? f[1] : f[7] }
+      for (r=1; r<=n; r++) if (!skip[r]) { split(line[r], f, "\t"); rid[r]=f[1]; rin[r]=f[3]; rdr[r]=unset(f[7]) ? f[1] : f[7]
+        if (unset(rin[r])) nfree[rdr[r]]++ }
       for (k=1; k<=ni; k++) {
         hit=0
         for (r=1; r<=n && !hit; r++) if (!skip[r] && rin[r]==ii[k]) hit=r
         for (r=1; r<=n && !hit; r++) if (!skip[r] && rid[r]==ii[k]) hit=r
-        for (r=1; r<=n && !hit; r++) if (!skip[r] && unset(rin[r]) && rdr[r]==id[k]) hit=r
+        if (ninst[id[k]]==1 && nfree[id[k]]==1)
+          for (r=1; r<=n && !hit; r++) if (!skip[r] && unset(rin[r]) && rdr[r]==id[k]) hit=r
         if (hit) {
           nf=split(line[hit], f, "\t"); for (i=nf+1; i<=7; i++) f[i]=""
           if (unset(f[3])) f[3]=ii[k]; if (unset(f[4])) f[4]=ie[k]; if (unset(f[7])) f[7]=id[k]
