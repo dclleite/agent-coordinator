@@ -12,6 +12,12 @@ cat > "$T/agent" <<'A'
 #!/bin/bash
 printf 'role=[%s] thread=[%s] session=[%s] pwd=%s args=%s first=%s\n' "${COORD_ROLE-unset}" \
   "${T3CODE_THREAD_ID-unset}" "${CLAUDE_CODE_SESSION_ID-unset}" "$(pwd -P)" "$*" "$(head -1)"
+if [ "${COORD_TEST_REPORT_ENV:-}" = yes ]; then
+  empty() { [ -d "$1" ] && [ -z "$(ls -A "$1")" ] && echo yes || echo no; }
+  printf 'configured=[%s] unrelated=[%s] glab=[%s] acli=[%s]\n' "${COORD_TEST_TOOL_VALUE-unset}" \
+    "${COORD_TEST_OTHER-unset}" "$(empty "$GLAB_CONFIG_DIR")" "$(empty "$ACLI_CONFIG_DIR")"
+  printf 'glab_dir=%s\nacli_dir=%s\n' "$GLAB_CONFIG_DIR" "$ACLI_CONFIG_DIR"
+fi
 A
 { cat "$T/agent"; echo 'sleep 60'; } > "$T/slow"
 chmod +x "$T/agent" "$T/slow"
@@ -26,14 +32,28 @@ wait_for() { local n=$(( $1 * 10 )); shift; while [ $n -gt 0 ]; do "$@" && retur
 
 out=$(printf 'write the post\n' | $S/dispatch.sh new personal - post 'Post "it"' --fast)
 D=$(val task_dir "$out"); B=$(val brief "$out")
-out=$(COORD_ROLE=coordinator T3CODE_THREAD_ID=thr_coord CLAUDE_CODE_SESSION_ID=ses_coord $S/dispatch.sh launch "$D"); rc=$?
+printf '# Names only\n\nCOORD_TEST_TOOL_VALUE\n' > "$COORD_DATA/config/agent-env-unset.conf"
+mkdir -p "$T/ambient/glab" "$T/ambient/acli"
+touch "$T/ambient/glab/config" "$T/ambient/acli/config"
+with_env() {
+  env COORD_TEST_REPORT_ENV=yes COORD_TEST_TOOL_VALUE=present COORD_TEST_OTHER=kept \
+    GLAB_CONFIG_DIR="$T/ambient/glab" ACLI_CONFIG_DIR="$T/ambient/acli" "$@"
+}
+out=$(COORD_ROLE=coordinator T3CODE_THREAD_ID=thr_coord CLAUDE_CODE_SESSION_ID=ses_coord with_env $S/dispatch.sh launch "$D"); rc=$?
 eq "launch exit" 0 "$rc"
 th=$(val thread "$out"); pid=${th#pid:}; LOG=$(val log "$out")
 case "$th" in pid:[0-9]*) PASS=$((PASS+1)) ;; *) FAIL=$((FAIL+1)); echo "FAIL: thread is pid:<n> ($th)" ;; esac
 eq "log path" "$D/runs/01-worker.log" "$LOG"
 ok "agent wrote its line" wait_for 10 grep -q '^role=' "$LOG"
 ok "agent ended" wait_for 10 sh -c "[ \"\$($S/live.sh $th)\" = ended ]"
-eq "agent output, without the launcher's role, thread and session" "role=[unset] thread=[unset] session=[unset] pwd=$(cd "$FIX" && pwd -P) args=--model m-1 --effort low first=$(head -1 "$B")" "$(cat "$LOG")"
+eq "agent output, without the launcher's role, thread and session" "role=[unset] thread=[unset] session=[unset] pwd=$(cd "$FIX" && pwd -P) args=--model m-1 --effort low first=$(head -1 "$B")" "$(head -1 "$LOG")"
+ok "personal launch keeps unrelated variables and sees empty CLI folders" grep -qxF 'configured=[unset] unrelated=[kept] glab=[yes] acli=[yes]' "$LOG"
+ok "temporary glab config is removed after exit" test ! -e "$(val glab_dir "$(cat "$LOG")")"
+ok "temporary acli config is removed after exit" test ! -e "$(val acli_dir "$(cat "$LOG")")"
+ok "ambient configs are retained" test -f "$T/ambient/glab/config" -a -f "$T/ambient/acli/config"
+printf 'BAD NAME\n' > "$COORD_DATA/config/agent-env-unset.conf"
+fails 2 "manual launch refuses an invalid variable name" $S/agent-env.sh unknown -- true
+printf 'COORD_TEST_TOOL_VALUE\n' > "$COORD_DATA/config/agent-env-unset.conf"
 eq "agent row" "worker	fake	m-1	low	$FIX	$th	-	running" "$(cut -f1-5,8,10,11 "$D/agents.tsv")"
 ok "launch in the ledger" grep -q $'\tlaunch\tworker fake m-1 low in .* thread '"$th"': 01-fast-worker.md$' "$D/ledger.md"
 eq "resource row" "agent-runs	$pid	$th	-" "$(cut -f1-3,5 "$D/resources.tsv")"
@@ -136,5 +156,8 @@ out=$(printf 'more\n' | $S/dispatch.sh add "$D6")
 eq "add names it" "$th6" "$(val stop_thread "$out")"
 eq "and prepares a launch on a provider that passes" "comp " "$(val provider "$out") $(val send_to "$out")"
 ok "the process is stopped" wait_for 10 sh -c "[ \"\$($S/live.sh $th6)\" = ended ]"
-th7=$(val thread "$($S/dispatch.sh launch "$D6")")
+out=$(with_env $S/dispatch.sh launch "$D6")
+th7=$(val thread "$out")
+ok "company launch retains its configured variable and CLI folders" wait_for 10 grep -qxF \
+  'configured=[present] unrelated=[kept] glab=[no] acli=[no]' "$(val log "$out")"
 eq "old row stopped, the new one recorded" "$th6 stopped|$th7 running|" "$(awk -F'\t' '{printf "%s %s|", $8, $11}' "$D6/agents.tsv")"

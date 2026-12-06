@@ -17,13 +17,15 @@ Trial A11 ran the `t3` command and a headless `claude -p` launch end to end (`do
 | Stop | `scripts/sweep.sh <task-dir>` stops the task's running `agent-runs`. |
 
 `dispatch.sh launch` starts only what `dispatch.sh` prepared: a sub-coordinator or a fast worker.
-A sub-coordinator starts each worker by hand from the same `launch` template, with the worker's worktree as `{dir}`, in the background as its own process group (`set -m`, so `live.sh` and the sweep see it), output under `<task-dir>/runs/`, and records it with `agent-add.sh` (thread `pid:<n>`) and `resource-add.sh <task-dir> agent-runs <n>`, then `scripts/live.sh --mark <task-dir> pid:<n>` right after the start, or `live.sh` reads it as ended and the sweep never stops it.
+A sub-coordinator starts each worker by hand from the same `launch` template with the worker's worktree as `{dir}`. Run the filled template with `scripts/agent-env.sh <provider> -- bash -c '<filled launch template>'`, in the background as its own process group (`set -m`, so `live.sh` and the sweep see it), with output under `<task-dir>/runs/`. Record it with `agent-add.sh` (thread `pid:<n>`) and `resource-add.sh <task-dir> agent-runs <n>`, then run `scripts/live.sh --mark <task-dir> pid:<n>` right after the start, or `live.sh` reads it as ended and the sweep never stops it.
+
+For a non-company provider, `agent-env.sh` removes the variables listed in `config/agent-env-unset.conf` of the data root and points `GLAB_CONFIG_DIR` and `ACLI_CONFIG_DIR` to fresh empty folders for the run. Setup installs the example with no listed variables.
 
 ## A sub-coordinator the developer can type into
 
 The developer works on several tasks at once, so each sub-coordinator that the developer may talk to gets its own named terminal: a terminal tab, or a multiplexer window (`tmux new-window -n <title>` inside one coordinator session).
 
-- Launch: in that window, start the provider's interactive agent in the coordinator's folder, without `COORD_ROLE`, with the model and effort `dispatch.sh` printed and its `message=` line as the first prompt. Then `scripts/dispatch.sh launched <task-dir> <window-name>` (no spaces in the name).
+- Launch: in that window, start the provider's interactive agent with `scripts/agent-env.sh <provider> -- <agent command>` in the coordinator's folder, without `COORD_ROLE`, with the model and effort `dispatch.sh` printed and its `message=` line as the first prompt. Then `scripts/dispatch.sh launched <task-dir> <window-name>` (no spaces in the name).
 - The developer attaches (`tmux attach`, then selects the window by its title) and types; the sub-coordinator appends each such message with `request-add.sh` before acting on it.
 - The coordinator forwards a message with `dispatch.sh add <task-dir>`; with `send_to=<window-name>`, the `message=` line goes into that window. A multiplexer's send command is not on the guard's list, so the developer pastes the line, or the guard's warning is accepted for that one call.
 - `scripts/live.sh <window-name>` prints `unknown`: the board knows the agent only from the records.

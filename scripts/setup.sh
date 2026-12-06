@@ -58,6 +58,7 @@ for ex in "$ROOT"/config/*.example.tsv; do
   if [ "$name" = providers ]; then mk "$DATA/config/$name.tsv" file "$W/providers"
   else mk "$DATA/config/$name.tsv" file "$ex"; fi
 done
+mk "$DATA/config/agent-env-unset.conf" file "$ROOT/config/agent-env-unset.example.conf"
 printf '%s\n' "# One private term per line: company, people, repositories, hosts, ticket prefixes." \
   "# public-check.sh refuses any tracked file or outgoing commit that contains one, in any case." > "$W/terms-head"
 printf '%s\n' "# Exact strings public-check.sh lets through on this machine (one per line)." \
