@@ -129,3 +129,14 @@ ok "tag: the tagger is caught" grep -q '^tag v2: line [0-9]*: private term$' <<<
 G tag -a v3 -m "release" HEAD
 ok "tag: a clean tag passes" $P --tag v3
 fails 2 "tag: not a tag" $P --tag HEAD
+
+# (f) The actual pre-commit hook checks both identities using the same detector as the commit scan.
+G config --local core.hooksPath "$ROOT/hooks"
+out=$(G commit --allow-empty --author="Acmecorp Bot <tester${at}example.invalid>" -qm "probe author" 2>&1); rc=$?
+eq "hook refuses an explicit private author" 1 "$rc"
+ok "hook reports the author line" grep -qxF 'commit identity: line 1: private term' <<< "$out"
+out=$(GIT_COMMITTER_NAME="Acmecorp Bot" G commit --allow-empty -qm "probe committer" 2>&1); rc=$?
+eq "hook refuses a private committer" 1 "$rc"
+ok "hook reports the committer line" grep -qxF 'commit identity: line 2: private term' <<< "$out"
+fails 1 "the hook does not print the identity" grep -qiF Acmecorp <<< "$out"
+ok "the hook accepts a public identity" G commit --allow-empty -qm "public identity"

@@ -4,18 +4,20 @@
 #   File names and paths are checked as text, and so is a symlink's target.
 #   --generic   pattern detectors only: no private term list, no local user or host (what CI can run)
 #   --staged    check what the index holds instead of the working files (the pre-commit hook)
+#   --identity  also check the effective Git author and committer before a commit
 #   --commits   check the messages, authors and committers of those commits and every file they add or change,
 #               merge commits included
 #   --tag       check an annotated tag's message and tagger (the pre-push hook, for each tag it sends)
 #   --brief     check a provider brief for private terms, ticket keys and secrets
 set -u
 . "$(dirname "$0")/lib.sh"
-generic=0; commits=0; staged=0; tag="" brief=""
-USAGE="usage: public-check.sh [--generic] [--staged | --tag <tag> | --commits <range> | --brief <file>]"
+generic=0; commits=0; staged=0; identity=0; tag="" brief=""
+USAGE="usage: public-check.sh [--generic] [--staged [--identity] | --tag <tag> | --commits <range> | --brief <file>]"
 while [ $# -gt 0 ]; do
   case $1 in
     --generic) generic=1; shift ;;
     --staged) staged=1; shift ;;
+    --identity) identity=1; shift ;;
     --tag) [ $# -ge 2 ] && [ -n "$2" ] || die 2 "$USAGE"; tag=$2; shift 2 ;;
     --brief) [ $# -ge 2 ] && [ -f "$2" ] && [ -r "$2" ] || die 2 "$USAGE"; brief=$2; shift 2 ;;
     --commits) commits=1; shift; break ;;
@@ -26,6 +28,7 @@ done
 modes=$((commits + staged)); [ -z "$tag" ] || modes=$((modes + 1))
 [ -z "$brief" ] || { [ "$generic" -eq 0 ] || die 2 "$USAGE"; modes=$((modes + 1)); }
 [ "$modes" -le 1 ] || die 2 "$USAGE"
+[ "$identity" -eq 0 ] || [ "$staged" -eq 1 ] || die 2 "$USAGE"
 export LC_ALL=C
 
 W=$(mktemp -d "${TMPDIR:-/tmp}/public-check.XXXXXX") || die 2 "cannot create a temporary folder"
@@ -161,6 +164,14 @@ elif [ "$commits" -eq 1 ]; then
   what="$(printf '%s\n' "$revs" | grep -c .) commit(s), $checked file version(s)"
 elif [ "$staged" -eq 1 ]; then
   git -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1 || die 2 "--staged needs a git repository"
+  if [ "$identity" -eq 1 ]; then
+    author=$(git -C "$ROOT" var GIT_AUTHOR_IDENT 2>/dev/null) ||
+      die 2 "cannot read the Git author identity; configure user.name and user.email"
+    committer=$(git -C "$ROOT" var GIT_COMMITTER_IDENT 2>/dev/null) ||
+      die 2 "cannot read the Git committer identity; configure user.name and user.email"
+    printf 'author: %s\ncommitter: %s\n' "${author%> *}>" "${committer%> *}>" > "$W/identity"
+    check_file "$W/identity" "commit identity"
+  fi
   git -C "$ROOT" ls-files -s -z > "$W/index"
   while IFS= read -r -d '' ent; do
     meta=${ent%%$'\t'*}; path=${ent#*$'\t'}

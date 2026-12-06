@@ -10,6 +10,7 @@ fails 1 "check on a fresh clone reports work to do" $S --check
 ok "check announces the discovered terms" grep -q '^would add: ' <<< "$($S --check 2>&1)"
 fails 1 "check created nothing" test -e "$COORD_DATA"
 eq "check set no hooks path" "" "$(G config core.hooksPath)"
+eq "check set no local identity policy" "" "$(G config --local user.useConfigOnly)"
 out=$(PATH=/usr/bin:/bin $S 2>&1); code=$?
 eq "setup succeeds with only the system tools" 0 "$code"
 ok "routing copied from the example" cmp "$FIX/config/routing.example.tsv" "$COORD_DATA/config/routing.tsv"
@@ -21,6 +22,7 @@ ok "term list created" test -f "$COORD_DATA/sensitive-terms.txt"
 ok "allow list created" test -f "$COORD_DATA/public-allow.txt"
 ok "tasks folder created" test -d "$COORD_DATA/tasks"
 eq "hooks path set" "hooks" "$(G config core.hooksPath)"
+eq "identity must come from configuration" "true" "$(G config --local --bool user.useConfigOnly)"
 eq "the user name is seeded" 1 "$(grep -cxF "$(id -un)" "$COORD_DATA/sensitive-terms.txt")"
 ok "asks which folders are company" grep -q '^decide: which folders are company' <<< "$out"
 eq "the first decision is the routing row that blocks every launch" \

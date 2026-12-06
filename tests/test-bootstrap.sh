@@ -5,6 +5,9 @@ fails 1 "no hook blocks every push" grep -qi 'never be pushed' "$ROOT/hooks/pre-
 printf 'AcmeCorp\n' > "$COORD_DATA/sensitive-terms.txt"
 G() { git -C "$FIX" -c user.name=tester -c user.email=tester@example.invalid "$@"; }
 G init -q; printf '.private/\n' > "$FIX/.gitignore"; G add -A; G commit -qm "baseline"
+# The hook is invoked directly below, outside G's per-command identity overrides.
+G config --local user.name tester
+G config --local user.email tester@example.invalid
 Z=0000000000000000000000000000000000000000
 push() { (cd "$FIX" && printf '%s\n' "$1" | "$ROOT/hooks/pre-push" origin https://example.invalid/x.git); }
 ok "pre-commit passes a clean tree" "$ROOT/hooks/pre-commit"

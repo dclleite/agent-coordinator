@@ -72,6 +72,10 @@ if [ "$is_git" -eq 1 ]; then
   elif [ "$check" -eq 1 ]; then say "would set: git hooks path"; todo=1
   elif git -C "$ROOT" config core.hooksPath hooks 2>/dev/null; then say "set: git hooks path"
   else decide "the git config could not be written from here; run: git -C \"$ROOT\" config core.hooksPath hooks"; fi
+  if [ "$(git -C "$ROOT" config --local --bool user.useConfigOnly 2>/dev/null)" = true ]; then :
+  elif [ "$check" -eq 1 ]; then say "would set: git user.useConfigOnly"; todo=1
+  elif git -C "$ROOT" config --local user.useConfigOnly true 2>/dev/null; then say "set: git user.useConfigOnly"
+  else decide "the git config could not be written from here; run: git -C \"$ROOT\" config --local user.useConfigOnly true"; fi
 else
   say "not a git repository: hooks skipped"
 fi
