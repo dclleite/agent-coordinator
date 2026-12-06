@@ -1,5 +1,10 @@
 # Sourced after lib.sh. Context tables contain paths and names only.
 CONTEXTS=$DATA/config/contexts.tsv
+# One env-file line: export NAME=value, the value plain, quoted, or $NAME/${NAME} only. Lines holding a backslash,
+# a backtick or a CR are refused before this, so nothing runs a command or sets a second name on eval.
+_v='[$][A-Za-z_][A-Za-z_0-9]*|[$][{][A-Za-z_][A-Za-z_0-9]*[}]'
+CONTEXT_ENV_LINE="^[[:blank:]]*export[[:blank:]]+([A-Z_][A-Z_0-9]*)=('[^']*'|\"([^\"\$]|$_v)*\"|[A-Za-z0-9_./:@%+,=~-]|$_v)*[[:blank:]]*\$"
+unset _v
 
 context_path() {
   case "$1" in
@@ -54,7 +59,8 @@ context_config() {
 
 context_variable() {
   [[ "$1" =~ ^[A-Z_][A-Z_0-9]*$ ]] || return 1
-  case "$1" in COORD_ACCOUNT_KIND|HOME|PWD|OLDPWD|PATH|FPATH|ZDOTDIR|IFS) return 1 ;; esac
+  # REPLY, MATCH, MBEGIN and MEND are locals of the hook: a value there would be lost.
+  case "$1" in COORD_ACCOUNT_KIND|HOME|PWD|OLDPWD|PATH|FPATH|ZDOTDIR|IFS|REPLY|MATCH|MBEGIN|MEND) return 1 ;; esac
 }
 
 company_worktree_roots() {
@@ -98,12 +104,12 @@ context_index() {
 context_env_names() {
   [ "$1" != - ] || return 0
   [ -f "$1" ] && [ -r "$1" ] || die 2 "cannot read a context env file; use - for a context without one"
-  LC_ALL=C awk '
+  RE=$CONTEXT_ENV_LINE LC_ALL=C awk '
     /^[[:blank:]]*(#|$)/ { next }
-    /^[[:blank:]]*export[[:blank:]]+[A-Z_][A-Z_0-9]*=/ && !/\r/ {
+    $0 ~ ENVIRON["RE"] && !/[\r\\`]/ {
       sub(/^[[:blank:]]*export[[:blank:]]+/, ""); sub(/=.*/, ""); print; next
     }
-    { print "context env file line " NR ": expected export NAME=value" > "/dev/stderr"; bad=1 }
+    { print "context env file line " NR ": expected one export NAME=value, with no command, second name or CR" > "/dev/stderr"; bad=1 }
     END { exit bad }
   ' "$1"
 }

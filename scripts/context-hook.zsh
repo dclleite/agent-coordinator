@@ -63,19 +63,25 @@ _coord_context_select() {
   done
 }
 
-# Validate new export names against the generated list before evaluating the trusted env file.
-# This prevents editing an env file from adding a variable that an older hook cannot clear.
+# Validate every line and its name against the generated list before evaluating the env file, then check that
+# no other name became exported. An edited env file can never add a variable that an older hook cannot clear.
 _coord_context_env() {
-  local file=$1 names=$2 line contents= pattern='^[[:blank:]]*export[[:blank:]]+([A-Z_][A-Z_0-9]*)='
-  local ignored='^[[:blank:]]*(#|$)'
+  local file=$1 names=$2 line contents= ignored='^[[:blank:]]*(#|$)' name
   local MATCH MBEGIN MEND match mbegin mend
+  local -a before extra
   [[ -f $file && -r $file ]] || return 1
   while IFS= read -r line || [[ -n $line ]]; do
     [[ $line =~ $ignored ]] && continue
-    [[ $line =~ $pattern && $'\n'$names$'\n' == *$'\n'"$match[1]"$'\n'* ]] || return 1
+    [[ $line != *$'\r'* && $line != *'\'* && $line != *'`'* ]] || return 1
+    [[ $line =~ $_coord_context_line && $'\n'$names$'\n' == *$'\n'"$match[1]"$'\n'* ]] || return 1
     contents+=$line$'\n'
   done < "$file"
+  before=(${(k)parameters[(R)*export*]})
   eval "$contents"
+  for name in ${(k)parameters[(R)*export*]}; do
+    (( ${before[(Ie)$name]} )) || [[ $'\n'$names$'\n' == *$'\n'"$name"$'\n'* ]] || extra+=($name)
+  done
+  (( ! ${#extra} )) || { unset -- "${extra[@]}"; return 1; }
 }
 
 _coord_context_update() {

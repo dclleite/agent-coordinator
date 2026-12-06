@@ -89,6 +89,33 @@ eq 'startup check prints the names only' 'mismatch: personal shell in the compan
 mismatch: personal shell in the personal path carries FIXTURE_COMPANY_TOKEN' "$out"
 cp "$XD/pristine" "$XD/.zshenv"
 
+# An env-file line is one plain assignment: a second name, a second statement, a command or a CR refuses the
+# whole context, in the hook, the generator and verify.
+cp "$company_env" "$T/company env.orig"
+sneak='print -r -- "${FIXTURE_SNEAK-unset}"'
+tk=FIXTURE_COMPANY_TOKEN
+for bad in "export $tk=one FIXTURE_SNEAK=two" "export $tk=one; export FIXTURE_SNEAK=two" \
+  "export $tk=\$(touch '$T/ran')" "export $tk=\"\${FIXTURE_SNEAK:=two}\"" "export $tk=crlf"$'\r'; do
+  { cat "$T/company env.orig"; printf '%s\n' "$bad"; } > "$company_env"
+  eq "hook refuses: $(printf '%s' "$bad" | tr -d '\r')" "$empty|unset" "$(probe "$CO/team" company -c "$show; $sneak" | paste -sd'|' -)"
+  fails 1 "generator refuses: $(printf '%s' "$bad" | tr -d '\r')" "$S/contexts.sh" hook
+  fails 1 "verify refuses: $(printf '%s' "$bad" | tr -d '\r')" verify
+done
+ok 'no command ran' test ! -e "$T/ran"
+# The second guard: even a line the pattern lets through cannot export a name the hook does not manage.
+sed 's/^\(  typeset -g _coord_context_line=\).*/\1'"'"'^export ([A-Z_]+)=.*$'"'"'/' "$XD/hook.zsh" > "$XD/loose.zsh"
+printf 'source %q\n' "$XD/loose.zsh" > "$XD/.zshenv"
+{ cat "$T/company env.orig"; printf 'export %s=one FIXTURE_SNEAK=two\n' "$tk"; } > "$company_env"
+eq 'a name exported beside a managed one is removed and the context refused' "$empty|unset" "$(probe "$CO/team" company -c "$show; $sneak" | paste -sd'|' -)"
+cp "$XD/pristine" "$XD/.zshenv"
+for name in REPLY MATCH MBEGIN MEND; do
+  { cat "$T/company env.orig"; printf 'export %s=x\n' "$name"; } > "$company_env"
+  fails 2 "reserved hook local $name" "$S/contexts.sh" hook
+done
+printf '%s\n' "export FIXTURE_COMPANY_TOKEN='company test value'" '# a comment with \ and `' > "$company_env"
+eq 'single quotes and any comment are accepted' "$company" "$(probe "$CO/team" company -c "$show")"
+cp "$T/company env.orig" "$company_env"
+
 printf 'export FIXTURE_NEW_TOKEN="new fixture only"\n' >> "$company_env"
 eq 'a stale hook never adds an export it cannot later clear' "$empty" "$(probe "$CO" company -c "$show")"
 printf 'work\tpersonal\t-\tcompany\n' > "$COORD_DATA/config/contexts.tsv"

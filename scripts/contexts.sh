@@ -30,6 +30,7 @@ printf '    unset -- "${_coord_context_managed[@]}"\n  fi\n'
 printf '  typeset -gA _coord_context_kind _coord_context_file _coord_context_dirs _coord_context_names _coord_context_origins\n'
 printf '  typeset -ga _coord_context_prefixes _coord_context_targets _coord_context_roots _coord_context_root_targets _coord_context_managed\n'
 printf '  typeset -g _coord_context_active=\n'
+printf '  typeset -g _coord_context_line=%q\n' "$CONTEXT_ENV_LINE"
 printf '  _coord_context_prefixes=() _coord_context_targets=() _coord_context_roots=() _coord_context_root_targets=()\n'
 printf '  _coord_context_kind=() _coord_context_file=() _coord_context_dirs=() _coord_context_names=() _coord_context_origins=()\n'
 printf '  _coord_context_managed=()\n'
