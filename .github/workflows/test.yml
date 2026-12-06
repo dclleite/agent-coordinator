@@ -16,6 +16,8 @@ jobs:
       - name: Tests
         run: bash tests/run.sh
       - name: Public check, generic part (tree)
+        if: always()
         run: bash scripts/public-check.sh --generic
       - name: Public check, generic part (every commit)
+        if: always()
         run: bash scripts/public-check.sh --generic --commits HEAD
