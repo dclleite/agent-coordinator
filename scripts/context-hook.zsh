@@ -140,8 +140,8 @@ _coord_context_env() {
   (( ! ${#extra} )) || { unset -- ${extra:#-}; return 1; }
 }
 
-# A launched non-company agent outside any eligible context keeps the launcher's empty CLI folders,
-# never the CLI's default folder (which may hold the developer's company session).
+# A launched non-company agent keeps the launcher's empty CLI folders for every selector its context does not
+# set, never the CLI's default folder (which may hold the developer's company session).
 _coord_context_empty_dirs() {
   local ctx entry name
   [[ -n ${COORD_EMPTY_CONFIG_DIR-} && -v COORD_ACCOUNT_KIND && $COORD_ACCOUNT_KIND != company ]] || return 0
@@ -172,7 +172,9 @@ _coord_context_update() {
   [[ $selected != $_coord_context_active ]] || return 0
   _coord_context_clear
   _coord_context_active=-
-  [[ $selected != - ]] || { _coord_context_empty_dirs; return 0; }
+  # Every selector starts empty; the context below sets its own, so one it omits never falls back to the CLI default.
+  _coord_context_empty_dirs
+  [[ $selected != - ]] || return 0
   if [[ ${_coord_context_file[$selected]} != - ]]; then
     if ! _coord_context_env "${_coord_context_file[$selected]}" "${_coord_context_names[$selected]}"; then
       _coord_context_clear

@@ -188,5 +188,20 @@ cp "$T/company env.orig" "$company_env"
 
 printf 'export FIXTURE_NEW_TOKEN="new fixture only"\n' >> "$company_env"
 eq 'a stale hook never adds an export it cannot later clear' "$empty" "$(probe "$CO" company -c "$show")"
+# Rows with different selector sets: a selector the chosen row omits stays the launcher's empty folder.
+cp "$T/company env.orig" "$company_env"
+{
+  printf 'work\tcompany\t%s\tcompany\tGLAB_CONFIG_DIR=%s\tGOOGLE_WORKSPACE_CLI_CONFIG_DIR=%s\n' \
+    "$company_env" "$T/company glab" "$T/company gws"
+  printf 'home\tpersonal\t%s\tpersonal\tGOOGLE_WORKSPACE_CLI_CONFIG_DIR=%s\n' "$personal_env" "$T/personal gws"
+} > "$COORD_DATA/config/contexts.tsv"
+"$S/contexts.sh" hook --out "$XD/hook.zsh"
+eq 'a personal launch in a personal folder: a selector its row omits stays empty' 'empty GLAB_CONFIG_DIR' "$(glab_at "$PE" codex)"
+eq 'and the selector its row names is set' "personal|unset|$T/personal gws" "$(launch "$PE" codex)"
+eq 'a personal launch in a company folder: glab is empty' 'empty GLAB_CONFIG_DIR' "$(glab_at "$CO" codex)"
+eq 'a personal agent that moves from a company to a personal folder keeps glab empty' 'empty GLAB_CONFIG_DIR' \
+  "$(ZDOTDIR="$XD" AGENT_DIR="$CO" "$S/agent-env.sh" codex -- zsh -c 'cd "$1"; d=$GLAB_CONFIG_DIR; [ -d "$d" ] && echo "empty ${d##*/}" || echo "$d"' _ "$PE")"
+eq 'a company launch in a company folder keeps the company glab folder' "$T/company glab" "$(glab_at "$CO" claude)"
+
 printf 'work\tpersonal\t-\tcompany\n' > "$COORD_DATA/config/contexts.tsv"
 fails 2 'a company-only scope cannot use a personal context' "$S/contexts.sh" hook
