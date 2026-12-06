@@ -15,7 +15,15 @@ fails 2 "bad name" $S/handoff-write.sh "$D" "a/b" c < "$T/c"
 rm -rf "$T"
 T="$_TMPROOT/ho2"; mkdir -p "$T"
 at=@
-hit() { printf '%s\n' "$2" > "$T/f"; fails 1 "caught: $1" $S/secret-scan.sh "$T/f"; }
+hit() {
+  printf '%s\n' "$2" > "$T/f"
+  if [ -n "${3:-}" ]; then
+    out=$($S/secret-scan.sh "$T/f" 2>/dev/null); rc=$?
+    eq "caught: $1" "1 line 1: $3" "$rc $out"
+  else
+    fails 1 "caught: $1" $S/secret-scan.sh "$T/f"
+  fi
+}
 pass() { printf '%s\n' "$2" > "$T/f"; ok "allowed: $1" $S/secret-scan.sh "$T/f"; }
 # Each fake credential is joined at run time, so no tracked file holds a whole one.
 hit "unquoted env assignment" "$(printf '%s=%s' GITLAB_TOKEN abcd1234efgh5678)"
@@ -24,10 +32,22 @@ hit "fine-grained github token" "github_pat_""11ABCDEFG0abcdefghijkl"
 hit "credentials in a url" "clone https://user:s3cretpass${at}code.example.com/x.git"
 hit "jwt" "eyJhbGciOiJIUzI1NiJ9"".eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcDEF123"
 hit "bearer with a real token" "Authorization: Bearer ""abc123def456ghi789jkl012"
+fake=FAKE0000000000000000000000000000000
+hit "unquoted npm assignment" "//registry.example.invalid/:_authToken=$fake" "npm token assignment"
+hit "Stripe secret key" "sk_live_$fake" "stripe key"
+hit "Stripe restricted key" "rk_live_$fake" "stripe key"
+for prefix in glptt gldt glrt; do
+  hit "GitLab $prefix token" "$prefix-$fake" "gitlab token"
+done
+for prefix in xoxe xoxr xoxs; do
+  hit "Slack $prefix token" "$prefix-$fake" "slack token"
+done
+hit "Google API key" "AIza$fake" "google api key"
 pass "quoted prose after token:" 'token: "see vault for value"'
 pass "quoted prose after secret =" 'secret = "not stored in the repo"'
 pass "bearer in prose" "Bearer authentication-with-refresh-rotation"
 pass "branch name with sk-" "task/sk-refactor-the-whole-module-now"
+pass "npm config with an environment reference" '//registry.example.invalid/:_authToken=${NPM_TOKEN}'
 rm -rf "$T"
 
 # A handoff whose inbox line cannot be written leaves nothing, so a retry is clean.
