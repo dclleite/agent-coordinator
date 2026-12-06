@@ -176,6 +176,15 @@ printf 'export FIXTURE_COMPANY_TOKEN=x"$HOME"'"'"'$HOME'"'"'\n' > "$company_env"
 eq 'quotes are removed and only a plain reference is read' "x$HOME\$HOME" "$(probe "$CO/team" company -c 'print -r -- "$FIXTURE_COMPANY_TOKEN"')"
 printf 'export FIXTURE_COMPANY_TOKEN=~/x\n' > "$company_env"
 fails 1 'generator refuses a tilde word' "$S/contexts.sh" hook
+# A reference to an earlier line of the same file reads the value that line set, as sourcing the file does.
+printf '%s\n' 'export FIXTURE_COMPANY_TOKEN=one' 'export FIXTURE_ALIAS="$FIXTURE_COMPANY_TOKEN-${FIXTURE_COMPANY_TOKEN}"' > "$company_env"
+"$S/contexts.sh" hook --out "$XD/alias.zsh"
+printf 'source %q\n' "$XD/alias.zsh" > "$XD/.zshenv"
+sourced=$(env -i HOME="$HOME" PATH="$PATH" zsh -fc 'set -a; . "$1"; print -r -- "$FIXTURE_COMPANY_TOKEN|$FIXTURE_ALIAS"' _ "$company_env")
+eq 'sourcing the two-line fixture' 'one|one-one' "$sourced"
+eq 'the hook gives an aliased value what sourcing gives' "$sourced" \
+  "$(probe "$CO/team" company -c 'print -r -- "$FIXTURE_COMPANY_TOKEN|${FIXTURE_ALIAS-unset}"')"
+cp "$XD/pristine" "$XD/.zshenv"
 # The after-check: whatever sets a name the hook did not mean to set, its old value comes back and the context is refused.
 cp "$T/company env.orig" "$company_env"
 sed 's/^_coord_context_refs() {$/&\

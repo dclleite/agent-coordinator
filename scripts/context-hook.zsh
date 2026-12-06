@@ -70,8 +70,9 @@ _coord_context_select() {
   done
 }
 
-# Values are data: quotes are removed and only $NAME or ${NAME} of a plain scalar (or HOME) is read; nothing else
-# is expanded. Every line is checked before any name is set.
+# Values are data: quotes are removed and only $NAME or ${NAME} is read, from an earlier line of the same file
+# (as sourcing it would) or else a plain scalar (or HOME); nothing else is expanded. Every line is checked
+# before any name is set.
 _coord_context_refs() {
   local text=$1 out= ref
   while [[ $text == *'$'* ]]; do
@@ -83,6 +84,7 @@ _coord_context_refs() {
       ref=${text%%[^A-Za-z0-9_]*}; text=${text:${#ref}}
     fi
     [[ -n $ref && $ref != [0-9]* && $ref != *[^A-Za-z0-9_]* ]] || return 1
+    if [[ -n ${staged[$ref]+x} ]]; then out+=${staged[$ref]}; continue; fi
     [[ $ref == HOME || ${parameters[$ref]-} == (|scalar|scalar-export) ]] || return 1
     out+=${(P)ref}
   done
@@ -113,7 +115,7 @@ _coord_context_env() {
   local volatile=' SECONDS RANDOM SRANDOM EPOCHSECONDS EPOCHREALTIME LINENO TTYIDLE HISTCMD ERRNO _ '
   local MATCH MBEGIN MEND match mbegin mend
   local -a set_names set_values known extra
-  local -A exported
+  local -A exported staged
   [[ -f $file && -r $file ]] || return 1
   known=(${(k)parameters})
   for n in ${(k)parameters[(R)*export*]}; do exported[$n]=${(P)n}; done
@@ -126,7 +128,7 @@ _coord_context_env() {
     for pattern in ${=_coord_context_reserved}; do [[ $name != ${~pattern} ]] || return 1; done
     [[ ${parameters[$name]-} == (|scalar|scalar-export) ]] || return 1
     _coord_context_value "$value" || return 1
-    set_names+=("$name") set_values+=("$REPLY")
+    set_names+=("$name") set_values+=("$REPLY") staged[$name]=$REPLY
   done < "$file"
   for ((i=1; i<=${#set_names}; i++)); do typeset -gx -- "$set_names[i]=$set_values[i]"; done
   for n in ${(k)parameters}; do
