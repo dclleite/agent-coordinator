@@ -41,11 +41,11 @@ verbs() { sed -n 's/^verb\.\([^=]*\)=.*/\1/p' "$1" | grep -v '\.label$' | grep -
 # Runs a configured command line in the services folder, with the service's name in the environment.
 # The command is the binding's own text: the binding is private and written by the developer.
 run_cmd() {
-  (cd "$SDIR" && SERVICE_NAME=$1 SERVICE_DIR=$SDIR exec bash -c "$2")
+  (cd "$SDIR" && umask "$CALLER_UMASK" && SERVICE_NAME=$1 SERVICE_DIR=$SDIR exec bash -c "$2")
 }
 
 # timed <seconds> <name> <command>: like run_cmd, its whole process group ended past the limit (exit 124).
-timed() { (cd "$SDIR" && run_limited "$1" env SERVICE_NAME="$2" SERVICE_DIR="$SDIR" bash -c "$3"); }
+timed() { (cd "$SDIR" && umask "$CALLER_UMASK" && run_limited "$1" env SERVICE_NAME="$2" SERVICE_DIR="$SDIR" bash -c "$3"); }
 
 # status_one <name> <json 0|1>: prints the service's state; the command's output is never written to disk.
 status_one() {

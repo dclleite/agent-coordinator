@@ -21,6 +21,7 @@ if [ -e "$CONTEXTS" ] || [ -L "$CONTEXTS" ]; then
   done
 fi
 if [ "$account_kind" = company ]; then
+  umask "$CALLER_UMASK"
   exec env ${context_unset[@]+"${context_unset[@]}"} COORD_ACCOUNT_KIND="$account_kind" "${launch[@]}"
 fi
 
@@ -43,4 +44,5 @@ trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 mkdir "$config_dir/glab" "$config_dir/acli" || die 2 "cannot create private CLI configuration directories"
+umask "$CALLER_UMASK"
 env "${unset_args[@]}" COORD_ACCOUNT_KIND="$account_kind" GLAB_CONFIG_DIR="$config_dir/glab" ACLI_CONFIG_DIR="$config_dir/acli" "${launch[@]}"

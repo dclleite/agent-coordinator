@@ -337,9 +337,12 @@ case "$cmd" in
     cmd=${cmd//\{brief\}/\"\$AGENT_BRIEF\"}
     # Job control gives the agent its own process group: no terminal signal reaches it, and the group is what is stopped.
     set -m
-    AGENT_DIR=$ROOT AGENT_MODEL=$(get model) AGENT_EFFORT=$(get effort) AGENT_BRIEF=$brief \
-      nohup env -u COORD_ROLE -u T3CODE_THREAD_ID -u CLAUDE_CODE_SESSION_ID \
-      "$SCRIPTS/agent-env.sh" "$provider" -- bash -c "$cmd" < /dev/null > "$log" 2>&1 &
+    (
+      umask "$CALLER_UMASK"
+      AGENT_DIR=$ROOT AGENT_MODEL=$(get model) AGENT_EFFORT=$(get effort) AGENT_BRIEF=$brief \
+        exec nohup env -u COORD_ROLE -u T3CODE_THREAD_ID -u CLAUDE_CODE_SESSION_ID \
+        "$SCRIPTS/agent-env.sh" "$provider" -- bash -c "$cmd"
+    ) < /dev/null > "$log" 2>&1 &
     pid=$!
     set +m
     # What tells this agent from a later process that reuses its id (live.sh, the agent-runs sweep).

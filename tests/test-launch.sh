@@ -16,7 +16,7 @@ if [ "${COORD_TEST_REPORT_ENV:-}" = yes ]; then
   empty() { [ -d "$1" ] && [ -z "$(ls -A "$1")" ] && echo yes || echo no; }
   printf 'configured=[%s] unrelated=[%s] glab=[%s] acli=[%s]\n' "${COORD_TEST_TOOL_VALUE-unset}" \
     "${COORD_TEST_OTHER-unset}" "$(empty "$GLAB_CONFIG_DIR")" "$(empty "$ACLI_CONFIG_DIR")"
-  printf 'glab_dir=%s\nacli_dir=%s\n' "$GLAB_CONFIG_DIR" "$ACLI_CONFIG_DIR"
+  printf 'glab_dir=%s\nacli_dir=%s\numask=%s\n' "$GLAB_CONFIG_DIR" "$ACLI_CONFIG_DIR" "$(umask)"
 fi
 A
 { cat "$T/agent"; echo 'sleep 60'; } > "$T/slow"
@@ -39,7 +39,7 @@ with_env() {
   env COORD_TEST_REPORT_ENV=yes COORD_TEST_TOOL_VALUE=present COORD_TEST_OTHER=kept \
     GLAB_CONFIG_DIR="$T/ambient/glab" ACLI_CONFIG_DIR="$T/ambient/acli" "$@"
 }
-out=$(COORD_ROLE=coordinator T3CODE_THREAD_ID=thr_coord CLAUDE_CODE_SESSION_ID=ses_coord with_env $S/dispatch.sh launch "$D"); rc=$?
+out=$(umask 027; COORD_ROLE=coordinator T3CODE_THREAD_ID=thr_coord CLAUDE_CODE_SESSION_ID=ses_coord with_env $S/dispatch.sh launch "$D"); rc=$?
 eq "launch exit" 0 "$rc"
 th=$(val thread "$out"); pid=${th#pid:}; LOG=$(val log "$out")
 case "$th" in pid:[0-9]*) PASS=$((PASS+1)) ;; *) FAIL=$((FAIL+1)); echo "FAIL: thread is pid:<n> ($th)" ;; esac
@@ -51,6 +51,11 @@ ok "personal launch keeps unrelated variables and sees empty CLI folders" grep -
 ok "temporary glab config is removed after exit" test ! -e "$(val glab_dir "$(cat "$LOG")")"
 ok "temporary acli config is removed after exit" test ! -e "$(val acli_dir "$(cat "$LOG")")"
 ok "ambient configs are retained" test -f "$T/ambient/glab/config" -a -f "$T/ambient/acli/config"
+eq "a launched agent gets the caller's umask back" 0027 "$(val umask "$(cat "$LOG")")"
+eq "agent-env.sh: a personal agent too" 0022 "$(umask 022; $S/agent-env.sh fake -- sh -c umask)"
+cp "$COORD_DATA/config/providers.tsv" "$T/providers.bak"; printf 'co\tcompany\t-\t-\t-\t-\n' >> "$COORD_DATA/config/providers.tsv"
+eq "agent-env.sh: a company agent too" 0022 "$(umask 022; $S/agent-env.sh co -- sh -c umask)"
+cp "$T/providers.bak" "$COORD_DATA/config/providers.tsv"
 printf 'BAD NAME\n' > "$COORD_DATA/config/agent-env-unset.conf"
 fails 2 "manual launch refuses an invalid variable name" $S/agent-env.sh unknown -- true
 printf 'COORD_TEST_TOOL_VALUE\n' > "$COORD_DATA/config/agent-env-unset.conf"

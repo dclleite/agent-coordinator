@@ -1,4 +1,6 @@
 # Sourced by every script. COORD_ROOT overrides the root (tests use it).
+# Records are owner-only; what the scripts launch for the caller (agents, services) gets CALLER_UMASK back.
+CALLER_UMASK=$(umask)
 umask 077
 SCRIPTS=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 if [ -n "${COORD_ROOT:-}" ]; then ROOT=$COORD_ROOT; else ROOT=$(cd "$SCRIPTS/.." && pwd -P); fi

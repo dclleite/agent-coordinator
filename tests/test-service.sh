@@ -52,7 +52,8 @@ fails 2 "a name cannot leave the folder" $S status ../acme
 eq "status keeps no output on disk" "acme.conf state.txt" "$(ls "$SD" | paste -sd' ' -)"
 # run: auto verbs run, confirm verbs need --confirmed, every attempt is logged without output.
 eq "auto verb runs" "pong" "$($S run acme ping)"
-$S run acme touch; ok "auto verb ran in the services folder" test -f "$SD/touched.txt"
+(umask 022; $S run acme touch); ok "auto verb ran in the services folder" test -f "$SD/touched.txt"
+eq "a service command gets the caller's umask, not the records' one" 644 "$(stat -f %Lp "$SD/touched.txt" 2>/dev/null || stat -c %a "$SD/touched.txt")"
 fails 1 "confirm verb refused without --confirmed" $S run acme restart
 fails 1 "refusal left nothing done" test -f "$SD/restarted.txt"
 ok "confirm verb runs with --confirmed" $S run acme restart --confirmed
