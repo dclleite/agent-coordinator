@@ -73,7 +73,7 @@ Answers to a gate go to the main thread too; the panel's "Open the conversation"
 - In the top bar, the machine's readings; registered services show as cards with their loops.
 
 Buttons run only a fixed list of actions (`config/panel-actions.tsv`); one marked "asks first" names its command and waits for your yes.
-The page speaks English; `PANEL_LANG=pt-BR` (or `auto`) in `.private/config/panel.conf` switches it, and a new language is one more file in `panel/locales/`.
+The page speaks English; `PANEL_LANG=pt-BR` (or `auto`) in `config/panel.conf` of the data root switches it, and a new language is one more file in `panel/locales/`.
 It listens on `127.0.0.1` only, with a fresh key per start, refuses requests from any other site, logs every press in `.private/panel/log`, and exits on its own after `PANEL_IDLE_MIN` idle minutes (`config/panel.conf`).
 Without Python 3, `scripts/status.sh` prints the same board as text.
 
@@ -100,7 +100,7 @@ A deliberate exception is the exact string in `.private/public-allow.txt`.
 ### Backups
 
 Everything under `.private/` is lost with the machine unless it was backed up.
-`scripts/backup.sh` writes a dated, encrypted archive of it to a folder you name in `.private/config/backup.conf` (a mounted disk, or a folder a sync client uploads); it sends nothing anywhere else, and running it on a schedule is your choice.
+`scripts/backup.sh` writes a dated, encrypted archive of it to a folder you name in `config/backup.conf` of the data root (a mounted disk, or a folder a sync client uploads); it sends nothing anywhere else, and running it on a schedule is your choice.
 Without a backup, a wiped machine restores from a clone and `scripts/setup.sh`, and tickets and merge requests remain the only record of earlier work.
 
 ## Without T3 Code
@@ -111,12 +111,12 @@ Start a terminal coordinator with `COORD_ROLE=coordinator` so the guard checks t
 
 ## Providers and models
 
-Each account of an agent program is a provider: a row in `.private/config/providers.tsv` with its account kind (`company`, `personal` or `local`), its runtime instance id, its effort option, a headless launch template and its driver (the program).
+Each account of an agent program is a provider: a row in `config/providers.tsv` of the data root with its account kind (`company`, `personal` or `local`), its runtime instance id, its effort option, a headless launch template and its driver (the program).
 `scripts/providers.sh detect --write` proposes rows for what is installed, and `scripts/providers.sh import` for the runtime's own instances (two logins of one program are two rows); neither decides the account.
 `scripts/route.sh candidates` lists every provider a task may use at a path, so non-company work can spread across providers.
-A folder's scope (`.private/config/scopes.tsv`) lists the account kinds it accepts, and `scripts/route.sh` refuses any other: a provider nobody classified counts as `personal`, so it never enters a company folder by omission.
+A folder's scope (`config/scopes.tsv` of the data root) lists the account kinds it accepts, and `scripts/route.sh` refuses any other: a provider nobody classified counts as `personal`, so it never enters a company folder by omission.
 
-Models come in tiers (`config/models.tsv`, overridden by `.private/config/models.tsv`): agents start on `default`, may take `escalated` with a reason in the ledger, and use `planning`, or any other tier, only on your explicit word.
+Models come in tiers (`config/models.tsv`, overridden by `config/models.tsv` of the data root): agents start on `default`, may take `escalated` with a reason in the ledger, and use `planning`, or any other tier, only on your explicit word.
 A tier may name a family (`latest:gpt-*-sol`) instead of a model: it follows the newest release in the runtime's catalog, with a pinned fallback.
 Recording an agent refuses a model that matches none of those, and `status.sh --live` flags a running thread whose model differs from its record.
 A local model is a provider of kind `local`; a loaded model holds memory, so treat it as a resource with an unload command.

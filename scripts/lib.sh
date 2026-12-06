@@ -81,7 +81,7 @@ t3_cmd() {
   [ -n "$t" ] && [ -x "$t" ] && echo "$t"
 }
 
-# t3_environment: this machine's T3 environment id from .private/config/t3.conf, or nothing.
+# t3_environment: this machine's T3 environment id from config/t3.conf of the data root, or nothing.
 t3_environment() {
   [ -f "$DATA/config/t3.conf" ] || return 0
   awk -F= '$1=="T3_ENVIRONMENT" { v = substr($0, index($0, "=") + 1) } END { print v }' "$DATA/config/t3.conf"

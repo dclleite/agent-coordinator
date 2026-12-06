@@ -139,6 +139,13 @@ fails 1 "nothing left to undo" $S/data-root.sh undo
 
 # A personal handoff written after the move goes to the folder's inbox, and undo merges it back.
 $S/data-root.sh move "$H" --run >/dev/null
+# What writes config/ follows the pointer: nothing recreates .private/config once the data root is elsewhere.
+printf 'codex\tcodex\tenabled\treasoningEffort\tgpt-6.2-sol\n' > "$_TMPROOT/runtime.tsv"
+ok "import after the move" $S/providers.sh import "$_TMPROOT/runtime.tsv"
+ok "the catalog lands in the data root" cmp "$_TMPROOT/runtime.tsv" "$H/config/runtime.tsv"
+ok "claim with an environment after the move" env T3CODE_THREAD_ID=thr_main $S/guard.sh claim env-1
+ok "t3.conf lands in the data root" grep -qx T3_ENVIRONMENT=env-1 "$H/config/t3.conf"
+ok "no .private/config recreated" test ! -e "$L/config"
 printf 'Notes done.\n' | $S/handoff-write.sh "$P" worker coordinator >/dev/null
 ok "undo with a new line in the folder's inbox" $S/data-root.sh undo --run
 eq "the inboxes merge into one" 2 "$(wc -l < "$L/inbox.tsv" | tr -d ' ')"

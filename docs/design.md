@@ -105,13 +105,13 @@ Long waits belong to the agent that owns them: a sub-coordinator owns the wait o
 A sub-coordinator chooses its workers among the candidates: with more than one, the builder and the reviewer run on different providers, and an open design question may go to two providers to compare; each choice is a ledger line with its reason.
 
 A provider is an account, not a program: a row of `providers.tsv` is keyed by the runtime's instance id (two logins of one program are two rows), and its `driver` column names the program.
-`providers.sh detect --write` adds the programs installed here; `providers.sh import` adds the runtime's instances from `runtime.tsv`, a list the agent writes from the runtime (`runtimes/t3.md`). Both add rows with account `unknown` and never change an account.
+`providers.sh detect --write` adds the programs installed here; `providers.sh import <file>` adds the runtime's instances from a list a sub-coordinator or the setup agent writes from the runtime (`runtimes/t3.md`), and keeps it as `config/runtime.tsv` of the data root. Both add rows with account `unknown` and never change an account.
 
 The coordinator's folder (its main checkout, `.private/`, and its worktrees under the checkout) accepts only the kinds every scope with task folders in it accepts, so a personal account never reads company records there; the data root, wherever it is, is judged the same way by its own task folders.
 The data root is `.private/` until the developer moves it out with `scripts/data-root.sh move <folder>` (a dry run unless `--run`, reversed by `undo`). The move leaves in `.private/` only the pointer `data-root` and the tasks of scopes open to `personal`; the records of every other scope, the board, the messages, the logs, the tables and the term list go to the data root. With nothing of a company scope left in the folder, a personal task's sub-coordinator may be a personal account. A new task follows the same rule (`task-new.sh`), and every reader of tasks and inboxes reads both places.
-A worktree of the coordinator's repository outside that folder holds only tracked, public files: the routing table decides there, like any other path. Its home is `COORD_WORKTREES` in `.private/config/worktrees.conf` (`route.sh worktree-home`).
+A worktree of the coordinator's repository outside that folder holds only tracked, public files: the routing table decides there, like any other path. Its home is `COORD_WORKTREES` in `config/worktrees.conf` of the data root (`route.sh worktree-home`).
 
-The model and effort come from the tier (`config/models.tsv`, overridden by `.private/config/models.tsv`). An instance with no rows of its own uses its driver's.
+The model and effort come from the tier (`config/models.tsv`, overridden by `config/models.tsv` of the data root). An instance with no rows of its own uses its driver's.
 A model written `latest:<glob>` follows the newest release: the highest version in the runtime's catalog (`runtime.tsv`) that the glob matches, with the row's pinned id, and a warning, when there is no catalog or no match.
 
 | Tier | Chosen by | When |

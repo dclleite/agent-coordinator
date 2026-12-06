@@ -7,8 +7,8 @@ Run by any agent the person opens on this folder after a fresh clone or a wiped 
 
 Run `scripts/setup.sh`, and `scripts/setup.sh --check` after it.
 Keep its `decide:` lines: they are the agenda below.
-It runs `scripts/providers.sh detect --write`, which adds the agent programs it finds (copies off PATH included) to `.private/config/providers.tsv` with account `unknown`; an existing row's account is never changed. `detect` only notes local model servers that already answer; it never starts one.
-Inside a runtime that lists its own providers (`runtimes/t3.md`), write `.private/config/runtime.tsv` from that list and run `scripts/providers.sh import`: each instance, a second login of one program included, becomes a row keyed by its instance id with its `driver`, linked to the program's row when that row has no instance yet.
+It runs `scripts/providers.sh detect --write`, which adds the agent programs it finds (copies off PATH included) to `config/providers.tsv` of the data root with account `unknown`; an existing row's account is never changed. `detect` only notes local model servers that already answer; it never starts one.
+Inside a runtime that lists its own providers (`runtimes/t3.md`), write that list to a scratch file and run `scripts/providers.sh import <file>`, which copies it to `config/runtime.tsv` of the data root: each instance, a second login of one program included, becomes a row keyed by its instance id with its `driver`. It is linked to the program's row only when the runtime has one instance of that program and the table one row of it without an instance; otherwise it gets a row of its own with account `unknown`.
 A line `<tool>: found at <path>, not on PATH` ends with the line to add to the shell profile: pass it to the person, never edit the profile.
 If it says the git config could not be written, the person runs the command it printed; do not work around it.
 
@@ -16,15 +16,15 @@ If it says the git config could not be written, the person runs the command it p
 
 Put every open decision in one message, each with what the script found and your default, so the person can answer in one reply.
 
-- **Which folders are company.** One row per folder in `.private/config/routing.tsv`: path, provider, scope.
+- **Which folders are company.** One row per folder in `config/routing.tsv` of the data root: path, provider, scope.
   Every non-`*` row must have three tab-separated fields and name a folder that exists (`~` is expanded); otherwise every `route.sh` call stops with the line number, and `scripts/setup.sh --check` prints that line.
   Ask for the folders; never infer a company from a path or a remote.
-- **The account of each provider.** For each row of `.private/config/providers.tsv` whose account is `unknown`: `company`, `personal` or `local`. Say that an unanswered provider counts as `personal`, so it can never enter a company folder by omission.
-- **Where the coordinator's own worktrees go.** `COORD_WORKTREES` in `.private/config/worktrees.conf` (`config/worktrees.example.conf`): a folder outside the coordinator's folder, so any account the routing table allows there may change the coordinator. Default `~/coordinator-worktrees`.
+- **The account of each provider.** For each row of `config/providers.tsv` of the data root whose account is `unknown`: `company`, `personal` or `local`. Say that an unanswered provider counts as `personal`, so it can never enter a company folder by omission.
+- **Where the coordinator's own worktrees go.** `COORD_WORKTREES` in `config/worktrees.conf` of the data root (`config/worktrees.example.conf`): a folder outside the coordinator's folder, so any account the routing table allows there may change the coordinator. Default `~/coordinator-worktrees`.
 - **Launch templates.** A provider whose `launch` column is `-` cannot be started by `dispatch.sh launch` in a plain terminal; propose the template from its `--help`, never a guessed flag.
 - **The reaper.** Whether to install the one scheduled job: `scripts/reap.sh install` (on Linux it prints the cron line to add), `scripts/reap.sh --dry-run` first to show what it would do, `scripts/reap.sh uninstall` to remove it. Its ages and limits are in `config/health.conf`. Never install it without the person's yes.
 - **Where company records live.** Only when a scope does not accept `personal`: whether to move the data root out of the coordinator's folder, so a personal account may run personal tasks there, its sub-coordinator included. The person picks the folder (outside the coordinator's folder, a name that does not name the company) and runs `scripts/data-root.sh move <folder>`, then again with `--run` once the dry run reads right; `scripts/data-root.sh undo --run` reverses it. Never run it yourself: agents of a moved task lose their path.
-- **What a scope accepts.** Only when the routing table has a scope other than the ones in `config/scopes.example.tsv`: which account kinds `.private/config/scopes.tsv` should let in.
+- **What a scope accepts.** Only when the routing table has a scope other than the ones in `config/scopes.example.tsv`: which account kinds `config/scopes.tsv` of the data root should let in.
 - **Records off the machine.** Where `scripts/backup.sh` writes its archive of `.private/`: a local folder (a mounted disk, or a folder a sync client already uploads), and a recipient to encrypt to (a `gpg` key id, or an `age1…` key when `age` is installed). Never pick the folder or the key yourself.
 - **The private terms.** Only while the script asks for them: it stops once the list holds a term it did not discover itself. The script seeded what it could discover and never printed it. Ask for what it cannot know: the company's names, people, repository names, internal hosts and the ticket prefix. They go one per line into `.private/sensitive-terms.txt`.
 
@@ -34,14 +34,14 @@ Do not show the seeded terms back, and do not read company code to find terms.
 
 Write each answer to the file named above, then run `scripts/setup.sh --check` and `scripts/public-check.sh`; both must exit 0.
 `scripts/providers.sh list` shows the result.
-A provider nobody tuned needs only a `default` row in `.private/config/models.tsv`, with a fifth column `untuned`: `model.sh` derives `escalated` and `planning` from it and warns until the person confirms the rows.
+A provider nobody tuned needs only a `default` row in `config/models.tsv` of the data root, with a fifth column `untuned`: `model.sh` derives `escalated` and `planning` from it and warns until the person confirms the rows.
 A second account of a program needs no rows: `model.sh` uses its driver's. A model column `latest:<glob>` with a pinned id in column 6 follows the newest release in `runtime.tsv`.
 A local model is a provider of kind `local`: an agent program pointed at a server on this machine. A loaded model holds memory: it is the `local-models` row of `config/resources.tsv`.
-`scripts/providers.sh import` adds what the runtime lists and the rest stays the person's: say which rows it added, and that their account is `unknown` until the person sets it.
+`scripts/providers.sh import <file>` adds what the runtime lists and the rest stays the person's: say which rows it added, and that their account is `unknown` until the person sets it.
 
 ### Backups
 
-`.private/config/backup.conf` holds `destination=<absolute folder>` (required, outside `.private/`), `recipient=<key>`, and any number of `exclude=<tar pattern>` lines (`node_modules` is always left out; recorded videos are the bulk of the folder, so `exclude=*.mp4` is the usual one).
+`config/backup.conf` of the data root holds `destination=<absolute folder>` (required, outside `.private/`), `recipient=<key>`, and any number of `exclude=<tar pattern>` lines (`node_modules` is always left out; recorded videos are the bulk of the folder, so `exclude=*.mp4` is the usual one).
 `scripts/backup.sh` writes `coordinator-private-<date>.tar.gz.gpg` (or `.age`) there and sends nothing anywhere else. Without a destination it prints how to set one and exits 1; without a recipient it refuses to write a plain archive unless run with `--plain`. Running it on a schedule is the person's choice, like the reaper.
 
 ## 4. Say what is lost

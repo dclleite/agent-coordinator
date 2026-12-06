@@ -3,7 +3,7 @@
 #   plain: t3-thread://v2/<environment>/<thread>, which the runtime's chat renders as a link
 #   --app: t3code://threads/<environment>/<thread>, which a browser or `open` hands to the desktop app
 # thread-link.sh env  ->  the environment id on record
-# The environment id is recorded by `guard.sh claim <environment-id>`, in .private/config/t3.conf.
+# The environment id is recorded by `guard.sh claim <environment-id>`, in config/t3.conf of the data root.
 set -u
 . "$(dirname "$0")/lib.sh"
 usage="usage: thread-link.sh [--app] [<thread-id>] | thread-link.sh env"
