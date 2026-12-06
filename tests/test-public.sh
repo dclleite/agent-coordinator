@@ -29,6 +29,10 @@ printf 'one ops%sacme-corp.io\ntwo dev%sacme-corp.io\n' "$at" "$at" > "$FIX/leak
 echo "ops${at}acme-corp.io" > "$COORD_DATA/public-allow.txt"
 eq "an allow entry lets exactly one string through" "leak.md: line 2: email address" "$($P 2>/dev/null)"
 rm "$FIX/leak.md"; : > "$COORD_DATA/public-allow.txt"
+pem_begin="-----BEGIN EC PRIV""ATE KEY-----"
+printf 'a\n%s\n' "$pem_begin" > "$FIX/leak.md"; printf '%s\n' "$pem_begin" > "$COORD_DATA/public-allow.txt"
+eq "an allow entry never passes a private-key marker" "leak.md: line 2: secret: private key" "$($P 2>/dev/null)"
+rm "$FIX/leak.md"; : > "$COORD_DATA/public-allow.txt"
 printf '# names\nAcmeCorp\n\ninternal.example\n' > "$COORD_DATA/sensitive-terms.txt"
 echo "ticket in ACMECORP tracker" > "$FIX/leak.md"
 fails 1 "term found in any case" $P

@@ -130,8 +130,9 @@ check_file() {
     function public_host(h) { return h ~ /(^|\.)(github\.com|gitlab\.com|claude\.com|anthropic\.com|openai\.com|visualstudio\.com|microsoft\.com|google\.com)$/ || h ~ /^(www|api|app|status|docs|hooks)\.slack\.com$/ }
     {
       line = $1; kind = $2; m = $0; sub(/^[^\t]*\t[^\t]*\t/, "", m)
-      # An exception names the detected value itself: a label elsewhere on the line passes nothing.
-      if (kind ~ /^secret: /) { sub(/^[^A-Za-z0-9]+/, "", m); for (i = 1; i <= nl; i++) if (index(long[i], m)) next }
+      # An exception holds the whole detected value: a label elsewhere on the line passes nothing. A private key is
+      # detected by its marker alone, which is no value, so no exception passes it.
+      if (kind ~ /^secret: /) { sub(/^[^A-Za-z0-9]+/, "", m); if (kind != "secret: private key") for (i = 1; i <= nl; i++) if (index(long[i], m)) next }
       else {
         mine = (kind == "private term" || kind == "local user or host")
         if (!mine) m = trim(m, kind)

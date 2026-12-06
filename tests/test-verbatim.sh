@@ -67,6 +67,16 @@ fails 1 "an allowed label on the line does not pass the credential" $S/brief-bui
 printf '%s\n' "$fake_key" > "$COORD_DATA/brief-allow.txt"
 ok "an exception naming the value passes it" $S/brief-build.sh --for codex "$Z" "$T/plain"
 rm -f "$COORD_DATA/brief-allow.txt"
+# A private key is detected by its marker: an exception for the marker would pass every key, so none is honored.
+pem_begin="-----BEGIN RSA PRIV""ATE KEY-----"
+K=$($S/task-new.sh personal - scan4 "Scan 4")
+printf 'old message with\n%s\nMIIEFAKEFIXTUREONLY\n-----END RSA PRIV%sATE KEY-----\n' "$pem_begin" "" | $S/request-add.sh "$K" >/dev/null
+fails 1 "a private key in the request is refused for a personal provider" $S/brief-build.sh --for codex "$K" "$T/plain"
+printf '%s\n' "$pem_begin" > "$COORD_DATA/brief-allow.txt"
+fails 1 "an exception for the private-key marker does not pass it" $S/brief-build.sh --for codex "$K" "$T/plain"
+printf '%s\n' "$pem_begin" "MIIEFAKEFIXTUREONLY" > "$COORD_DATA/brief-allow.txt"
+fails 1 "nor does one beside the key body" $S/brief-build.sh --for codex "$K" "$T/plain"
+rm -f "$COORD_DATA/brief-allow.txt"
 # Setup seeds the home folder and local identities into the term list; a worker context carries them by design.
 printf 'Widgetsecret\n%s\n%s\n' "$HOME" "$(id -un)" > "$COORD_DATA/sensitive-terms.txt"
 printf 'Workspace %s/work/tree, user %s\n' "$HOME" "$(id -un)" > "$T/local-ctx"
