@@ -8,11 +8,11 @@ Scripts are under `scripts/` of the coordinator's folder, where you run.
 The order matters: each step reads what the one before produced.
 
 1. Health: `scripts/health.sh`. Stop on exit 1. At most four workers running at once.
-2. Provider: `scripts/route.sh candidates <task-dir> <repo>` lists every provider that may run there, the default first; it already checks the repository and the task's scope, and a refusal is final. With more than one, the builder and the reviewer run on different providers, and an open design question may go to two of them to compare; otherwise take the first. Write each choice first: `scripts/ledger.sh <task-dir> decision "<role> on <provider>: <reason>"`. Model and effort: `scripts/model.sh <provider> default`.
+2. Provider: use the worker candidates from the runtime file (`scripts/route.sh candidates <task-dir> <repo>` in a terminal). The candidates already check the repository and the task's scope, and a refusal is final. With more than one, the builder and the reviewer run on different providers, and an open design question may go to two of them to compare; otherwise take the first. Write each choice first: `scripts/ledger.sh <task-dir> decision "<role> on <provider>: <reason>"`. Model and effort: `scripts/model.sh <provider> default`. If no candidate can launch through the supported runtime path, record the block in the ledger and report it to the coordinator.
 3. Context: a file starting from `roles/worker.md`, filled in. Name `ticket.md` and `contract.md` by path when they exist.
-4. Brief: `COORD_SENDER="the sub-coordinator" scripts/brief-build.sh --for <provider> <task-dir> <context-file> > <task-dir>/briefs/<NN>-<role>.md`, then `scripts/brief-check.sh <task-dir> <brief-file>`. `questions.md` is added by the script; do not paste it.
+4. Brief: when the runtime uses a completion receipt, prepare it and include its final-handoff command in the context before building. Run `COORD_SENDER="the sub-coordinator" scripts/brief-build.sh --for <provider> <task-dir> <context-file> > <task-dir>/briefs/<NN>-<role>.md`, then `scripts/brief-check.sh <task-dir> <brief-file>`. `questions.md` is added by the script; do not paste it.
 5. Launch asynchronously in the target repository, in the worker's own worktree, with the provider, model and effort from step 2, the narrowest permission mode the work allows, and a title `<KEY> · <role> · <repo name>`. The launch message is: `Your brief is the file <absolute path>. Read it whole before anything else, run <coordinator>/scripts/brief-check.sh <task-dir> <that file> and stop if it fails, then do what it says.`
-6. Record: `scripts/agent-add.sh <task-dir> worker <provider> <model> <effort> <repo> <worktree|-> <branch|-> <thread-id> <your thread id>`, then `scripts/ledger.sh <task-dir> launch "<role> in <repo>"`. `agent-add.sh` repeats the boundary checks.
+6. Record: `scripts/agent-add.sh <task-dir> worker <provider> <model> <effort> <repo> <worktree|-> <branch|-> <thread-id> <your thread id>`, then `scripts/ledger.sh <task-dir> launch "<role> in <repo>"`. `agent-add.sh` repeats the boundary checks. Bind any completion receipt to the recorded worker before consuming runtime or handoff results.
 
 ## Worktrees
 
@@ -28,7 +28,7 @@ Dependent parts follow `contract.md`: the side that defines the interface starts
 
 ## Wait and steer
 
-- After launching, end your turn: each worker's handoff wakes you with its notify line. Do not also wait on the worker with the runtime's wait capability, which hands you the same result a second time; keep that only where the runtime file says no notify reaches you. Never poll, never schedule a check. A wake is not a completion: the worker's handoff file is.
+- After launching, follow the runtime file's completion procedure. Never poll or schedule a check. A handoff notification and a runtime result can refer to the same work.
 - A new message for one worker: append it with `scripts/request-add.sh <task-dir> --to <role-name> < message-file` (the developer's words only, the file written with the Write tool), build and check a fresh brief, and send its path to that worker's thread.
 - Do not answer a worker's question from your own guess when the answer changes what gets built: it goes into your handoff under `## Needs the developer`.
 - State changes: `scripts/agent-set.sh <task-dir> <thread-id> state waiting|done|failed|stopped`.
@@ -38,9 +38,9 @@ Dependent parts follow `contract.md`: the side that defines the interface starts
 ## When a worker reports
 
 - A worker stores its own handoff with `scripts/handoff-write.sh` and replies with the path and at most two lines. One that cannot write ends its reply with the handoff between `HANDOFF BEGIN` and `HANDOFF END`: save that text unchanged to a file and store it with `scripts/handoff-write.sh <task-dir> <role-name> sub-coordinator < file`. The script refuses what `scripts/secret-scan.sh` flags as a secret; tell the worker to resend without it.
-- A message that is only `coordinator-notify: handoff <path>` is a worker's handoff when `scripts/notify-check.sh '<the line>'` exits 0: read that file. You may end your turn while workers run; their handoffs wake you.
+- A message that is only `coordinator-notify: handoff <path>` is a worker's handoff when `scripts/notify-check.sh '<the line>'` exits 0. When the handoff carries a completion receipt, use the runtime procedure before reading it as a result. Handoffs without a receipt follow the existing notification path.
 - An interim handoff of yours (status while workers run) opens with `Interim:` and names what it waits on.
-- Mark the worker `done` (or `failed`) and settle its thread if it is still active (a backstop: the worker settles itself; one watching a merge request stays until its watch ends; a service's loop thread is never settled). Then run `scripts/sweep.sh <task-dir>`: it stops what the task recorded and left alive. Containers and browser profiles need `--confirmed`, which only the developer gives.
+- If the runtime reconciled a receipt, use the state it returned. Otherwise mark the worker `done` (or `failed`). Settle only when its work is finished and any queued follow-ups have run. A worker watching a merge request stays until its watch ends, and a service's loop thread is never settled. Then run `scripts/sweep.sh <task-dir>`: it stops what the task recorded and left alive. Containers and browser profiles need `--confirmed`, which only the developer gives.
 - Update `stage`, `waiting_on`, `repositories` and `merge_requests` with `scripts/task-set.sh`.
 
 ## Review, demo, watch

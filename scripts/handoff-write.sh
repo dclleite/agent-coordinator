@@ -1,12 +1,19 @@
 #!/bin/bash
-# handoff-write.sh <task-dir> <from> <to>   (body on stdin)  ->  prints the handoff path
+# handoff-write.sh <task-dir> <from> <to> [--completion <receipt>]   (body on stdin)  ->  prints the handoff path
 # Then wakes the reader (to coordinator or sub-coordinator) with `t3 thread send`; a failed send only warns.
 set -u
 . "$(dirname "$0")/lib.sh"
-[ $# -eq 3 ] || die 2 "usage: handoff-write.sh <task-dir> <from> <to> < body"
+usage="usage: handoff-write.sh <task-dir> <from> <to> [--completion <receipt>] < body"
+[ $# -eq 3 ] || { [ $# -eq 5 ] && [ "$4" = --completion ] && [ "$3" = sub-coordinator ]; } || die 2 "$usage"
 dir=$1 from=$2 to=$3
 task_dir "$dir"
 [[ "$from" =~ ^[a-z0-9-]+$ && "$to" =~ ^[a-z0-9-]+$ ]] || die 2 "from and to must be lowercase letters, digits and dashes"
+receipt=${5:-} completion_owner=""
+if [ $# -eq 5 ]; then
+  [[ "$receipt" =~ ^completion\.[a-zA-Z0-9]+$ ]] && [ -s "$dir/runs/$receipt/owner" ] || die 2 "unknown worker completion receipt"
+  [[ ${T3CODE_THREAD_ID:-} =~ ^[^[:space:]]+$ ]] || die 2 "worker completion needs a runtime thread id"
+  read -r completion_owner < "$dir/runs/$receipt/owner" || die 1 "cannot read completion owner"
+fi
 mkdir -p "$dir/handoffs"
 tmp=$(mktemp "$dir/.handoff.XXXXXX") || die 1 "cannot write in $dir"
 # The inbox is the one of the data root holding the task, so a personal task's line never lands beside company ones.
@@ -27,7 +34,9 @@ claim=$dir/handoffs/.claim-$(printf '%02d' "$n")
 n=$(printf '%02d' "$n")
 out=$(mktemp "$dir/handoffs/.writing.XXXXXX") || die 1 "cannot write in $dir/handoffs"
 {
-  echo "---"; echo "from: $from"; echo "to: $to"; echo "task: $(basename "$dir")"; echo "written: $(now)"; echo "---"; echo
+  echo "---"; echo "from: $from"; echo "to: $to"; echo "task: $(basename "$dir")"; echo "written: $(now)"
+  if [ -n "$receipt" ]; then printf 'completion: %s\nwriter_thread: %s\n' "$receipt" "$T3CODE_THREAD_ID"; fi
+  echo "---"; echo
   cat "$tmp"
 } > "$out" || die 1 "handoff not written"
 
@@ -63,7 +72,13 @@ notify() {
   local target="" self=${T3CODE_THREAD_ID:-} t3 parent
   case "$to" in
     coordinator) [ -f "$DATA/coordinator-thread" ] && read -r target < "$DATA/coordinator-thread" ;;
-    sub-coordinator) target=$(sub_thread); [ -n "$target" ] || { warn "no sub-coordinator thread on record"; return 0; } ;;
+    sub-coordinator)
+      target=$completion_owner
+      if [ -n "$target" ] && T=$target awk -F'\t' '$8==ENVIRON["T"] && $11~/^(stopped|failed)$/ { found=1 } END { exit !found }' "$dir/agents.tsv"; then
+        warn "completion owner has stopped or failed"; return 0
+      fi
+      [ -n "$target" ] || target=$(sub_thread)
+      [ -n "$target" ] || { warn "no sub-coordinator thread on record"; return 0; } ;;
     *) return 0 ;;
   esac
   # No thread on record: a terminal runtime, where the inbox is the only return path.

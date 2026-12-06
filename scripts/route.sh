@@ -1,6 +1,7 @@
 #!/bin/bash
 # route.sh provider|scope|context <path> | check <provider> <path> | check-task <provider> <task-dir>
-#          | pick <task-dir> [<repo>] | candidates <task-dir> [<repo>] | accepts <scope> | worktree-home
+#          | pick|candidates <task-dir> [<repo>] | t3-workers <task-dir> <repo> delegated|top-level
+#          | accepts <scope> | worktree-home
 set -u
 . "$(dirname "$0")/lib.sh"
 ROUTING=$DATA/config/routing.tsv
@@ -421,6 +422,23 @@ candidates() {
   done
 }
 
+# T3 workers need an instance, even if a terminal launch template exists. Top-level
+# brief delivery has been exercised with Claude. Codex needs native delegation.
+t3_workers() {
+  local list catalog=/dev/null
+  list=$(candidates "$1" "$2") || return $?
+  [ ! -f "$CATALOG" ] || catalog=$CATALOG
+  printf '%s\n' "$list" | awk -F '\t' -v mode="$3" '
+    FILENAME==ARGV[1] { instance[$1]=$3; driver[$1]=$7; next }
+    FILENAME==ARGV[2] { catalog[$1]=$2; next }
+    instance[$1]!="" && instance[$1]!="-" {
+      if (mode=="delegated") { print $1; next }
+      if ($1=="codex" || instance[$1]=="codex" || driver[$1]=="codex" || catalog[instance[$1]]=="codex") next
+      if (catalog[instance[$1]] ~ /^(claude|claudeAgent)$/ ||
+          (catalog[instance[$1]]=="" && (driver[$1]=="claude" || instance[$1]=="claudeAgent"))) print $1
+    }' "$PROVIDERS" "$catalog" -
+}
+
 # The folder where worktrees of the coordinator's own repository go, from worktrees.conf; never the coordinator's folder.
 worktree_home() {
   local f=$DATA/config/worktrees.conf v real
@@ -433,7 +451,7 @@ worktree_home() {
 }
 
 cmd=${1:-}
-usage="usage: route.sh provider|scope|context <path> | check <provider> <path> | check-task <provider> <task-dir> | pick|candidates <task-dir> [<repo>] | accepts <scope> | worktree-home"
+usage="usage: route.sh provider|scope|context <path> | check <provider> <path> | check-task <provider> <task-dir> | pick|candidates <task-dir> [<repo>] | t3-workers <task-dir> <repo> delegated|top-level | accepts <scope> | worktree-home"
 case "$cmd" in
   context|context-routes)
     . "$SCRIPTS/context-config.sh"
@@ -465,6 +483,12 @@ case "$cmd" in
     [ $# -ge 2 ] && [ $# -le 3 ] && [ -n "$2" ] || die 2 "usage: route.sh candidates <task-dir> [<repo>]"
     out=$(candidates "$2" "${3:-}") || exit $?
     [ -n "$out" ] || die 1 "no provider may run this $(task_scope "$2") task there: set account kinds in $PROVIDERS and $SCOPES"
+    printf '%s\n' "$out" ;;
+  t3-workers)
+    [ $# -eq 4 ] && [ -n "$3" ] || die 2 "$usage"
+    case "$4" in delegated|top-level) ;; *) die 2 "$usage" ;; esac
+    out=$(t3_workers "$2" "$3" "$4") || exit $?
+    [ -n "$out" ] || die 1 "blocked: no account-eligible T3 worker with supported $4 brief delivery for $3"
     printf '%s\n' "$out" ;;
   accepts)
     [ $# -eq 2 ] && [ -n "$2" ] || die 2 "usage: route.sh accepts <scope>"

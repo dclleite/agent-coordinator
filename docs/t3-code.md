@@ -47,7 +47,7 @@ The documentation is newer than the installed build, so where the two disagree t
 | `html_render` | A snapshot of the board inside the thread, on request; the live page is the panel. | Optional, trial A10 superseded by the panel |
 | Titles, pin, settle | The main thread pinned as `Coordinator · main thread`; a sub-coordinator `<KEY> · sub-coordinator · <NN> <subject>`, renamed on each brief; workers `<KEY> · <role> · <repo name>`. A worker settles itself after its final handoff, its sub-coordinator as a backstop, cleanup settles the sub-coordinator. | Adopted, trials R1 and R2 |
 | `t3_thread_list` filters | `settled: false` lists what is still in the sidebar; `includeSubagents` adds delegated children; `statuses` and `titleContains` narrow it. | Available; `includeSubagents` untested |
-| `t3_thread_wait` | Only for a thread whose handoff notifies nobody; after a normal launch it returns the same result a second time. `untilDelegatedWorkSettled` also waits for what the waited thread delegated. | Fallback; `untilDelegatedWorkSettled` untested |
+| `t3_thread_wait` | One run-specific wait for a top-level worker, reconciled against the stored handoff. Delegated workers use the runtime's result wake. | See [worker completion](../runtimes/t3.md#t3-worker-routing-and-completion) |
 | `delegatedFrom` on `t3_thread_launch` | Links a launched worker to the sub-coordinator in the app. No wake (A4). | Adopted in the launch row, display untested |
 | `t3_queue`, `t3_thread_send` modes | List, edit, cancel or promote a queued message; `queue`, `steer`, `restart`, `freshContext`. | Available, not needed by a rule |
 | Recursive stop | Stopping a task stops what its child delegated. | Untested: the cancel half of A7 was not run |
