@@ -156,3 +156,27 @@ out=$(printf 'p1 third\n' | $S/dispatch.sh add "$P1")
 eq "the new one is reused" "thr_claude " "$(val send_to "$out") $(val stop_thread "$out")"
 out=$(printf 'c2\n' | $S/dispatch.sh new company - c2 "C2" --repo "$CO/team/service")
 eq "a stopped agent is not named again" "" "$(val stop_thread "$out")"
+
+# A brief a personal provider may not receive goes to the next candidate, before any message is recorded.
+mktask; cp -R "$ROOT/roles" "$FIX/"
+printf 'claude\tcompany\tclaudeAgent\t-\t-\t-\ncodex\tpersonal\tcodex\t-\t-\t-\n' > "$COORD_DATA/config/providers.tsv"
+printf 'Widgetsecret\n' > "$COORD_DATA/sensitive-terms.txt"
+printf 'see widgetsecret\n' > "$T/pasted"
+printf 'A widgetSecret request\n' > "$T/req"
+out=$($S/dispatch.sh new personal - fb "Fallback" < "$T/req" 2>"$T/fb-err"); FB=$(val task_dir "$out")
+eq "a private term in the request alone: codex" codex "$(val provider "$out")"
+$S/dispatch.sh launched "$FB" thr_codex >/dev/null
+out=$($S/dispatch.sh new personal - fb2 "Fallback 2" --context "$T/pasted" < "$T/req" 2>"$T/fb-err"); FB2=$(val task_dir "$out")
+eq "a refused context falls back to the next candidate" claude "$(val provider "$out")"
+ok "the fallback is said" grep -q 'brief refused for codex, using claude' "$T/fb-err"
+ok "and recorded" grep -q $'\tdecision\tbrief refused for codex, using claude' "$FB2/ledger.md"
+ok "its brief verifies" $S/brief-check.sh "$FB2" "$(val brief "$out")"
+n=$(grep -c '^<!-- msg ' "$FB/request.md")
+out=$(printf 'more\n' | $S/dispatch.sh add "$FB" --context "$T/pasted" 2>"$T/fb-err")
+eq "add: the codex sub-coordinator cannot receive it and is stopped" "thr_codex claude" "$(val stop_thread "$out") $(val provider "$out")"
+eq "add: the message is recorded once" "$((n + 1))" "$(grep -c '^<!-- msg ' "$FB/request.md")"
+out=$(printf 'q\n' | $S/dispatch.sh add "$FB" --question "About widgetsecret?" 2>"$T/fb-err")
+eq "a refused question also falls back" claude "$(val provider "$out")"
+printf 'codex\tpersonal\tcodex\t-\t-\t-\n' > "$COORD_DATA/config/providers.tsv"
+fails 1 "no other candidate: refused, nothing created" sh -c '"$1"/dispatch.sh new personal - fb3 "F3" --context "$2" < "$3"' _ "$S" "$T/pasted" "$T/req"
+ok "nothing left of it" test ! -e "$COORD_DATA/tasks/personal/fb3"

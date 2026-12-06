@@ -23,22 +23,42 @@ C=$($S/task-new.sh company ABC-123 c "C"); printf 'x\n' | $S/request-add.sh "$C"
 fails 1 "brief refused for a personal provider on a company task" $S/brief-build.sh --for codex "$C" "$T/ctx"
 fails 2 "--for without a provider" $S/brief-build.sh --for
 
-# Check the whole brief, and write no request or context to stdout when it is refused.
+# Scan the supporting context, never the developer's own request, and write nothing to stdout when it is refused.
 X=$($S/task-new.sh personal - scan "Scan")
 printf 'Widgetsecret\n' > "$COORD_DATA/sensitive-terms.txt"
 printf 'A widgetSecret request\n' | $S/request-add.sh "$X" --question "About ZZQ""-42?" >/dev/null
 fake_key="glpat-""FAKE000000000000000000"
-printf '%s\n' "$fake_key" > "$T/scan-context"
+printf 'see widgetsecret notes\n%s\n' "$fake_key" > "$T/scan-context"
 fails 1 "a personal brief with sensitive content is refused" $S/brief-build.sh --for codex "$X" "$T/scan-context"
 out=$($S/brief-build.sh --for codex "$X" "$T/scan-context" 2>"$T/scan-error")
 eq "a refused brief emits no content" "" "$out"
-eq "diagnostics name the location and detector only" $'brief: line 6: private term\nbrief: line 10: ticket key\nbrief: line 12: secret: gitlab token' "$(sort -k3,3n "$T/scan-error")"
+eq "diagnostics name the location and detector only" $'brief context: line 2: ticket key\nbrief context: line 4: private term\nbrief context: line 5: secret: gitlab token' "$(sort -k4,4n "$T/scan-error")"
 fails 1 "an unclassified provider is scanned" $S/brief-build.sh --for unknown "$X" "$T/scan-context"
 fails 1 "a local provider is scanned" $S/brief-build.sh --for localmodel "$X" "$T/scan-context"
 ok "a company provider can receive the same brief" $S/brief-build.sh --for claude "$X" "$T/scan-context"
-printf 'widgetSecret\nZZQ%s\n%s\n' -42 "$fake_key" > "$COORD_DATA/public-allow.txt"
-$S/brief-build.sh --for codex "$X" "$T/scan-context" > "$T/allowed"
-ok "private allow entries preserve the original brief" $S/brief-check.sh "$X" "$T/allowed"
+Y=$($S/task-new.sh personal - scan2 "Scan 2"); printf 'A widgetSecret request\n' | $S/request-add.sh "$Y" >/dev/null
+echo "plain context" > "$T/plain"
+ok "a private term in the developer's request does not refuse the brief" $S/brief-build.sh --for codex "$Y" "$T/plain"
+# A pasted company handoff is still caught: ticket key, company host, a repository name the term list holds.
+printf 'Widgetsecret\nacme-billing\n' > "$COORD_DATA/sensitive-terms.txt"
+printf 'from the handoff:\nfixed in acme-billing, see https://%s/x/merge_requests/3\n' "code.acme-corp"".com" > "$T/pasted"
+fails 1 "a pasted repository name is refused" $S/brief-build.sh --for codex "$X" "$T/pasted"
+ok "the company host is named" sh -c '"$1" --for codex "$2" "$3" 2>&1 | grep -q "internal host"' _ "$S/brief-build.sh" "$X" "$T/pasted"
+# Setup seeds the home folder and local identities into the term list; a worker context carries them by design.
+printf 'Widgetsecret\n%s\n%s\n' "$HOME" "$(id -un)" > "$COORD_DATA/sensitive-terms.txt"
+printf 'Workspace %s/work/tree, user %s\n' "$HOME" "$(id -un)" > "$T/local-ctx"
+ok "the home folder and local user pass in a brief" $S/brief-build.sh --for codex "$Y" "$T/local-ctx"
+printf 'Widgetsecret\n' > "$COORD_DATA/sensitive-terms.txt"
+printf 'widgetsecret\nZZQ%s\n%s\n' -42 "$fake_key" > "$COORD_DATA/public-allow.txt"
+fails 1 "the public allow list does not pass a brief" $S/brief-build.sh --for codex "$X" "$T/scan-context"
+: > "$COORD_DATA/public-allow.txt"
+printf 'widgetsecret\nZZQ%s\n%s\n' -42 "$fake_key" > "$COORD_DATA/brief-allow.txt"
+$S/brief-build.sh --for codex "$X" "$T/scan-context" > "$T/allowed" 2>/dev/null
+ok "brief allow entries preserve the original brief" $S/brief-check.sh "$X" "$T/allowed"
+printf 'Widgetsecret\n' > "$FIX/public-scan.txt"
+fails 1 "brief allow entries do not pass the public check" $S/public-check.sh
+rm -f "$FIX/public-scan.txt"
+rm -f "$COORD_DATA/brief-allow.txt"
 mv "$COORD_DATA/sensitive-terms.txt" "$T/terms"
 fails 2 "a missing private term list refuses a personal brief" $S/brief-build.sh --for codex "$X" "$T/scan-context"
 mv "$T/terms" "$COORD_DATA/sensitive-terms.txt"

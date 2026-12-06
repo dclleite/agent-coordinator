@@ -20,6 +20,7 @@ ok "terminal environment exclusion list copied from the example" cmp \
 ok "says the verify table still holds the example" grep -q '^verify.sh: .*replace the example rows' <<< "$out"
 ok "term list created" test -f "$COORD_DATA/sensitive-terms.txt"
 ok "allow list created" test -f "$COORD_DATA/public-allow.txt"
+ok "brief allow list created" test -f "$COORD_DATA/brief-allow.txt"
 ok "tasks folder created" test -d "$COORD_DATA/tasks"
 eq "hooks path set" "hooks" "$(G config core.hooksPath)"
 eq "identity must come from configuration" "true" "$(G config --local --bool user.useConfigOnly)"

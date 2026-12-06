@@ -8,7 +8,7 @@
 #   --commits   check the messages, authors and committers of those commits and every file they add or change,
 #               merge commits included
 #   --tag       check an annotated tag's message and tagger (the pre-push hook, for each tag it sends)
-#   --brief     check a provider brief for private terms, ticket keys and secrets
+#   --brief     check a provider brief's supporting context for private terms, ticket keys, hosts and secrets
 set -u
 . "$(dirname "$0")/lib.sh"
 generic=0; commits=0; staged=0; identity=0; tag="" brief=""
@@ -36,11 +36,29 @@ trap 'rm -rf "$W"' EXIT
 : > "$W/terms"; : > "$W/ident"; : > "$W/allow"; : > "$W/allowt"; : > "$W/report"; : > "$W/names"; : > "$W/labels"; : > "$W/seen"
 
 clean_list() { [ -f "$1" ] && tr -d '\r' < "$1" | grep -v -e '^#' -e '^[[:space:]]*$'; }
+local_identities() {
+  local user
+  user=$(id -un 2>/dev/null)
+  printf '%s\n' "$user"
+  if [ "$(uname -s)" = Darwin ]; then id -F 2>/dev/null
+  else getent passwd "$user" 2>/dev/null | cut -d: -f5 | cut -d, -f1; fi
+  git config --global --get user.name 2>/dev/null
+  git config --global --get user.email 2>/dev/null
+  hostname 2>/dev/null
+  hostname -s 2>/dev/null
+}
 if [ "$generic" -eq 0 ]; then
   # Fails closed: a machine that never ran setup has not said what is private.
   [ -f "$DATA/sensitive-terms.txt" ] && [ -r "$DATA/sensitive-terms.txt" ] ||
     die 2 "no readable term list at $DATA/sensitive-terms.txt: run scripts/setup.sh"
   clean_list "$DATA/sensitive-terms.txt" > "$W/terms"
+fi
+if [ -n "$brief" ]; then
+  # Setup seeds these into the public term list. Routine local workspace paths are part of a brief.
+  { printf '%s\n' "${HOME:-}" "$(physical "${HOME:-/nonexistent}")"; local_identities; } > "$W/local"
+  awk 'NR==FNR { local_term[tolower($0)]=1; next } !(tolower($0) in local_term)' \
+    "$W/local" "$W/terms" > "$W/brief-terms"
+  mv "$W/brief-terms" "$W/terms"
 fi
 if [ "$generic" -eq 0 ] && [ -z "$brief" ]; then
   [ -n "${HOME:-}" ] && [ "$HOME" != / ] && printf '%s\n' "$HOME" >> "$W/terms"
@@ -54,14 +72,14 @@ fi
 # The tracked list is public and anyone can edit it, so it never passes a private term or the local user or host.
 # The staged mode reads the version the commit would take.
 if [ -n "$brief" ]; then
-  : # Only the private allow list can make an exception for a brief.
+  clean_list "$DATA/brief-allow.txt" >> "$W/allow"
 elif [ "$staged" -eq 1 ]; then
   git -C "$ROOT" show :config/public-allow.txt > "$W/allowt.raw" 2>/dev/null || : > "$W/allowt.raw"
   clean_list "$W/allowt.raw" >> "$W/allowt"
 else
   clean_list "$ROOT/config/public-allow.txt" >> "$W/allowt"
 fi
-clean_list "$DATA/public-allow.txt" >> "$W/allow"
+[ -n "$brief" ] || clean_list "$DATA/public-allow.txt" >> "$W/allow"
 
 B='(^|[^A-Za-z0-9_])'; E='([^A-Za-z0-9_]|$)'
 TICKET="ticket key	(^|[^A-Za-z0-9_-])[A-Z][A-Z0-9]{1,9}-[0-9]+${E}"
@@ -75,7 +93,9 @@ internal host	${B}(10\\.[0-9]{1,3}|192\\.168|172\\.(1[6-9]|2[0-9]|3[01]))\\.[0-9
 chat id	(^|[^A-Za-z0-9])[CDGTUW][0-9][A-Z0-9]{7,10}([^A-Za-z0-9]|\$)
 chat id	(^|[^A-Za-z0-9])p[0-9]{16}([^0-9]|\$)
 $TICKET"
-[ -z "$brief" ] || DETECTORS=$TICKET
+if [ -n "$brief" ]; then
+  DETECTORS=$(printf '%s\n' "$DETECTORS" | awk -F'\t' '$1 == "internal host" || $1 == "ticket key"')
+fi
 
 # check_file <file> <name shown in the report>
 check_file() {
@@ -99,9 +119,10 @@ check_file() {
     printf '%s\tsecret: %s\t%s\n' "$n" "$kind" "$(sed -n "${n}p" "$f")"
   done < "$W/secrets" >> "$W/hits"
   [ -s "$W/hits" ] || return 0
-  awk -F'\t' -v name="$name" -v allowf="$W/allow" -v allowtf="$W/allowt" '
+  awk -F'\t' -v name="$name" -v allowf="$W/allow" -v allowtf="$W/allowt" -v localf="${brief:+$W/local}" '
     BEGIN { while ((getline a < allowf) > 0) { allow[a] = 1; if (length(a) >= 8) long[++nl] = a }
-      while ((getline a < allowtf) > 0) { pattern[a] = 1; if (length(a) >= 8) long[++nl] = a } }
+      while ((getline a < allowtf) > 0) { pattern[a] = 1; if (length(a) >= 8) long[++nl] = a }
+      if (localf != "") while ((getline a < localf) > 0) local_term[tolower(a)] = 1 }
     function trim(m, k) { if (k == "home path") sub(/^[^A-Za-z0-9\/]+/, "", m); else sub(/^[^A-Za-z0-9]+/, "", m); while (m ~ /[^A-Za-z0-9]$/) sub(/.$/, "", m); return m }
     function example_host(h) { return h ~ /(^|\.)(example(\.(invalid|com|org|net))?|invalid|test|localhost)$/ }
     function public_host(h) { return h ~ /(^|\.)(github\.com|gitlab\.com|claude\.com|anthropic\.com|openai\.com|visualstudio\.com|microsoft\.com|google\.com)$/ || h ~ /^(www|api|app|status|docs|hooks)\.slack\.com$/ }
@@ -114,7 +135,7 @@ check_file() {
         if ((m in allow) || (!mine && (m in pattern))) next
         if (kind == "email address") { dom = tolower(substr(m, index(m, "@") + 1)); loc = tolower(substr(m, 1, index(m, "@") - 1))
           if (example_host(dom) || loc == "noreply" || dom ~ /(^|\.)noreply\.github\.com$/ || (loc == "git" && public_host(dom))) next }
-        if (kind == "internal host") { h = tolower(m); if (example_host(h) || public_host(h)) next }
+        if (kind == "internal host") { h = tolower(m); if (example_host(h) || public_host(h) || (h in local_term)) next }
         if (kind == "ticket key") { p = m; sub(/-.*/, "", p); if (p ~ /^(ABC|ACME|KEY|UTF|SHA|ISO|RFC|CVE|MD|AES|TLS|SSL|HTTP|IPV)$/) next }
         if (kind == "home path") { u = m; sub(/.*[\/\\]/, "", u); if (u ~ /^(Shared|you|user|username|name|example)$/) next }
       }
@@ -134,7 +155,7 @@ blob() {
 
 checked=0
 if [ -n "$brief" ]; then
-  check_file "$brief" brief
+  check_file "$brief" "brief context"
   [ ! -s "$W/report" ] || { cat "$W/report"; exit 1; }
   exit 0
 elif [ -n "$tag" ]; then

@@ -120,7 +120,7 @@ eq "reminder logged" "Bash remind confirm-word" "$(cut -f2- "$COORD_DATA/guard.l
 eq "not the coordinator: no reminder" "" "$(T3CODE_THREAD_ID=thread:other hook Bash "$(bash_in 'scripts/hold.sh off x')")"
 
 # Record names are compared without case, and the public check's lists are not the coordinator's to write.
-for p in tasks/p/t/TASK.md tasks/p/t/Ledger.MD tasks/p/t/HANDOFFS/x.md public-allow.txt sensitive-terms.txt Public-Allow.TXT; do
+for p in tasks/p/t/TASK.md tasks/p/t/Ledger.MD tasks/p/t/HANDOFFS/x.md public-allow.txt brief-allow.txt sensitive-terms.txt Public-Allow.TXT; do
   ok "block: write to $p refused" blocked "$(as_coord hook Write "$(fp "$COORD_DATA/$p")")"
 done
 eq "block: a message file is still allowed" "" "$(as_coord hook Write "$(fp "$COORD_DATA/msg.txt")")"

@@ -65,6 +65,8 @@ printf '%s\n' "# Exact strings public-check.sh lets through on this machine (one
   "# A binary file passes when its path is listed here." > "$W/allow-head"
 mk "$DATA/sensitive-terms.txt" file "$W/terms-head"
 mk "$DATA/public-allow.txt" file "$W/allow-head"
+printf '%s\n' "# Exact strings allowed in supporting context for non-company briefs (one per line)." > "$W/brief-allow-head"
+mk "$DATA/brief-allow.txt" file "$W/brief-allow-head"
 
 # 4. Git hooks.
 if [ "$is_git" -eq 1 ]; then

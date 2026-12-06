@@ -353,7 +353,7 @@ case "$tool" in
       case "$lp" in
         */handoffs/*|*/briefs/*|*/config/*|*/services/*) rule=write ;;
         */request.md|*/task.md|*/agents.tsv|*/ledger.md|*/contract.md|*/inbox.tsv|*/board.md|*/board.json|*/coordinator-thread|*/guard.log|*/.dispatch) rule=write ;;
-        */public-allow.txt|*/sensitive-terms.txt) rule=write ;;
+        */public-allow.txt|*/brief-allow.txt|*/sensitive-terms.txt) rule=write ;;
       esac
     fi ;;
   Agent|Task|SendMessage|ListAgents|TaskStop|AskUserQuestion|ToolSearch) ;;

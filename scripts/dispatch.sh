@@ -75,23 +75,56 @@ provider_col() {
   echo "${v:--}"
 }
 
-# prepare <task-dir> <role> <provider> <model> <effort> <send_to> <context-file|"">: builds, checks and stores the brief.
-prepare() {
-  local dir=$1 role=$2 provider=$3 model=$4 effort=$5 send=$6 extra=$7 rolefile name nn brief ctx title msg
+# write_role <task-dir> <role> <provider> <extra-context> <output>
+write_role() {
+  local dir=$1 role=$2 provider=$3 extra=$4 output=$5 rolefile name
   local role_dir=$dir role_root=$ROOT
   case "$role" in sub-coordinator) rolefile=$ROOT/roles/sub-coordinator.md ;; *) rolefile=$ROOT/roles/fast-worker.md ;; esac
   [ -f "$rolefile" ] || die 2 "role file not found: $rolefile"
   name=$(name_of "$dir")
-  ctx=$(mktemp "$dir/.dispatch-context.XXXXXX") || die 1 "cannot write in $dir"
-  CLEAN+=("$ctx")
   if [ "$(kind_of "$provider")" != company ]; then
-    # The agent starts at ROOT. Relative paths keep routine local paths out of its role text.
+    # The agent starts at ROOT.
     role_root=.
     case "$dir" in "$ROOT"/*) role_dir=./${dir#"$ROOT"/} ;; esac
   fi
   { fill "$rolefile" "$name: $(field "$dir/task.md" title)" "$role_dir" "$role_root"
     [ -z "$extra" ] || { echo; cat "$extra"; }
-  } > "$ctx"
+  } > "$output"
+}
+
+# select_brief <task-dir> <role> <first-provider> <repo> <extra-context> <question>
+# Sets provider and BRIEF_CONTEXT before any request or question is appended.
+select_brief() {
+  local dir=$1 role=$2 first=$3 repo=$4 extra=$5 question=$6 alternatives candidate rc
+  BRIEF_CONTEXT=$(mktemp "$dir/.dispatch-context.XXXXXX") || die 1 "cannot write in $dir"
+  CLEAN+=("$BRIEF_CONTEXT")
+  provider=$first
+  write_role "$dir" "$role" "$provider" "$extra" "$BRIEF_CONTEXT" || exit $?
+  "$SCRIPTS/brief-build.sh" --for "$provider" --check-context --question "$question" "$dir" "$BRIEF_CONTEXT" && return 0
+  rc=$?
+  [ "$rc" -eq 1 ] || exit "$rc"
+  alternatives=$("$SCRIPTS/route.sh" candidates "$dir" ${repo:+"$repo"} 2>/dev/null) || alternatives=""
+  while IFS= read -r candidate; do
+    [ -n "$candidate" ] && [ "$candidate" != "$first" ] || continue
+    "$SCRIPTS/route.sh" check "$candidate" "$ROOT" >/dev/null 2>&1 || continue
+    write_role "$dir" "$role" "$candidate" "$extra" "$BRIEF_CONTEXT" || exit $?
+    if "$SCRIPTS/brief-build.sh" --for "$candidate" --check-context --question "$question" "$dir" "$BRIEF_CONTEXT"; then
+      provider=$candidate
+      echo "brief refused for $first, using $provider" >&2
+      "$SCRIPTS/ledger.sh" "$dir" decision "brief refused for $first, using $provider" || exit $?
+      return 0
+    else
+      rc=$?
+      [ "$rc" -eq 1 ] || exit "$rc"
+    fi
+  done <<< "$alternatives"
+  die 1 "brief refused for $first and no other eligible provider accepted it"
+}
+
+# prepare <task-dir> <role> <provider> <model> <effort> <send_to> <context-file>: builds, checks and stores the brief.
+prepare() {
+  local dir=$1 role=$2 provider=$3 model=$4 effort=$5 send=$6 ctx=$7 name nn brief title msg
+  name=$(name_of "$dir")
   nn=$(claim_brief "$dir")
   if [ "$role" = sub-coordinator ]; then brief=$dir/briefs/$nn-sub-coordinator.md; else brief=$dir/briefs/$nn-fast-worker.md; fi
   "$SCRIPTS/brief-build.sh" --for "$provider" "$dir" "$ctx" > "$brief" || { rm -f "$brief"; die 1 "brief not built"; }
@@ -129,6 +162,16 @@ stop_refused() {
 model_of() { # <provider> <tier>: sets MODEL and EFFORT
   local r; r=$("$SCRIPTS/model.sh" "$1" "$2") || exit $?
   MODEL=${r%%	*} EFFORT=${r#*	}
+}
+
+stop_sub() {
+  local dir=$1 reason=$2
+  echo "stop_thread=$SUB_THREAD"
+  # A headless agent is this coordinator's own process.
+  case "$SUB_THREAD" in pid:*) "$SCRIPTS/live.sh" --stop "$SUB_THREAD" >/dev/null 2>&1 ;; esac
+  "$SCRIPTS/agent-set.sh" "$dir" "$SUB_THREAD" state stopped || exit $?
+  "$SCRIPTS/ledger.sh" "$dir" decision "sub-coordinator $SUB_PROVIDER thread $SUB_THREAD $reason: stopped, a new one is prepared" || exit $?
+  SUB_THREAD=""
 }
 
 read_message() {
@@ -201,16 +244,17 @@ case "$cmd" in
     NEWDIR=$("$SCRIPTS/task-new.sh" "$scope" "$key" "$slug" "$title") || exit $?
     if [ -n "$repo" ]; then provider=$(pick_provider "$NEWDIR" "$repo") || exit 1
     else provider=$(pick_provider "$NEWDIR") || exit 1; fi
-    model_of "$provider" "$tier"
-    "$SCRIPTS/request-add.sh" "$NEWDIR" < "$MSG" >/dev/null || exit $?
     if [ "$fast" = 1 ]; then role=worker; "$SCRIPTS/task-set.sh" "$NEWDIR" complexity trivial || exit $?
     else role=sub-coordinator; fi
     [ -z "$repo" ] || "$SCRIPTS/task-set.sh" "$NEWDIR" repositories "$repo" || exit $?
+    select_brief "$NEWDIR" "$role" "$provider" "$repo" "$ctx" ""
+    model_of "$provider" "$tier"
+    "$SCRIPTS/request-add.sh" "$NEWDIR" < "$MSG" >/dev/null || exit $?
     if [ "$tier" != default ]; then
       by=""; [ "$said" = 0 ] || by=", on the developer's word"
       "$SCRIPTS/ledger.sh" "$NEWDIR" escalation "$tier$by: $(head -1 "$ctx")" || exit $?
     fi
-    prepare "$NEWDIR" "$role" "$provider" "$MODEL" "$EFFORT" "" "$ctx"
+    prepare "$NEWDIR" "$role" "$provider" "$MODEL" "$EFFORT" "" "$BRIEF_CONTEXT"
     stop_refused "$NEWDIR"
     COMPLETE=1 ;;
   add)
@@ -240,24 +284,25 @@ case "$cmd" in
     # The sub-coordinator runs in the coordinator's folder: records made since its launch may refuse its account.
     if [ -n "$SUB_THREAD" ] && ! { "$SCRIPTS/route.sh" check "$SUB_PROVIDER" "$ROOT" &&
         "$SCRIPTS/route.sh" check-task "$SUB_PROVIDER" "$dir"; } >/dev/null 2>&1; then
-      echo "stop_thread=$SUB_THREAD"
-      # A headless agent is this coordinator's own process: stop it here rather than leave it to the caller.
-      case "$SUB_THREAD" in pid:*) "$SCRIPTS/live.sh" --stop "$SUB_THREAD" >/dev/null 2>&1 ;; esac
-      "$SCRIPTS/agent-set.sh" "$dir" "$SUB_THREAD" state stopped || exit $?
-      "$SCRIPTS/ledger.sh" "$dir" decision "sub-coordinator $SUB_PROVIDER thread $SUB_THREAD may no longer run in $ROOT: stopped, a new one is prepared" || exit $?
-      SUB_THREAD=""
+      stop_sub "$dir" "may no longer run in $ROOT"
     fi
     if [ -n "$SUB_THREAD" ]; then
-      provider=$SUB_PROVIDER MODEL=$SUB_MODEL EFFORT=$SUB_EFFORT
+      provider=$SUB_PROVIDER
     else
       provider=$(pick_provider "$dir") || exit 1
+    fi
+    select_brief "$dir" sub-coordinator "$provider" "" "$ctx" "$question"
+    if [ -n "$SUB_THREAD" ] && [ "$provider" = "$SUB_PROVIDER" ]; then
+      MODEL=$SUB_MODEL EFFORT=$SUB_EFFORT
+    else
       model_of "$provider" default
+      [ -z "$SUB_THREAD" ] || stop_sub "$dir" "could not receive the new brief"
     fi
     set -- "$dir"
     [ -z "$to" ] || set -- "$@" --to "$to"
     [ -z "$question" ] || set -- "$@" --question "$question"
     [ -n "$recorded" ] || "$SCRIPTS/request-add.sh" "$@" < "$MSG" >/dev/null || exit $?
-    prepare "$dir" sub-coordinator "$provider" "$MODEL" "$EFFORT" "$SUB_THREAD" "$ctx"
+    prepare "$dir" sub-coordinator "$provider" "$MODEL" "$EFFORT" "$SUB_THREAD" "$BRIEF_CONTEXT"
     COMPLETE=1 ;;
   launched)
     [ $# -eq 2 ] && [ -n "$2" ] || die 2 "$usage"
