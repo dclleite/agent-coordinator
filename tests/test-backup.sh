@@ -20,7 +20,7 @@ ok "a dated archive" test -s "$a"
 list=$(tar -tzf "$a")
 ok "lists the task record" grep -q "^\.private/tasks/personal/.*/task\.md$" <<< "$list"
 ok "lists the config" grep -q "^\.private/config/routing\.tsv$" <<< "$list"
-ok "leaves node_modules out" sh -c "! grep -q node_modules <<< '$list'"
+fails 1 "leaves node_modules out" grep -q node_modules <<< "$list"
 echo "exclude=*.mp4" >> "$CONF"; echo v > "$T/demo.mp4"; rm -f "$DEST"/*
 $S/backup.sh --plain >/dev/null; a=$(ls "$DEST"/coordinator-private-*.tar.gz | head -1)
 ok "a configured exclude is left out" sh -c "! tar -tzf '$a' | grep -q 'demo.mp4'"

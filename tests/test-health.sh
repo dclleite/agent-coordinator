@@ -45,7 +45,10 @@ kill -TERM "$hp"; wait "$hp" 2>/dev/null
 ok "health.sh killed: docker is gone" gone 'sleep 4304'
 ok "health.sh killed: its child is gone" gone 'sleep 4303'
 rm "$B/docker"
-NODOCKER=$(printf '%s' "$PATH" | tr ':' '\n' | while read -r d; do [ -x "$d/docker" ] || echo "$d"; done | paste -sd: -)
+# A folder holding docker is mirrored without it, not dropped: on Linux that folder is /usr/bin, which also holds dirname.
+NODOCKER=$(i=0; printf '%s' "$PATH" | tr ':' '\n' | while read -r d; do i=$((i + 1))
+  if [ -x "$d/docker" ]; then m=$FIX/nodocker/$i; mkdir -p "$m"
+    for f in "$d"/*; do [ "${f##*/}" = docker ] || ln -s "$f" "$m/"; done; echo "$m"; else echo "$d"; fi; done | paste -sd: -)
 eq "no docker means none used" "containers=0 max=12 ok" "$(env PATH="$NODOCKER" "${R[@]}" $H | sed -n 3p)"
 
 # Linux readings: /proc/meminfo through an override, and POSIX df.
