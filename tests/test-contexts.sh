@@ -214,3 +214,21 @@ eq 'a company launch in a company folder keeps the company glab folder' "$T/comp
 
 printf 'work\tpersonal\t-\tcompany\n' > "$COORD_DATA/config/contexts.tsv"
 fails 2 'a company-only scope cannot use a personal context' "$S/contexts.sh" hook
+
+# The shipped example keeps the tracker CLI company-only. A personal provider's shell started directly (a T3
+# session, no launcher) gets no folder for it, so the cutover moves its default session aside and checks both sides.
+H="$T/example home"; mkdir -p "$H/.config/coordinator"
+: > "$H/.config/coordinator/company.env"; : > "$H/.config/coordinator/personal.env"
+grep -v '^#' "$ROOT/config/contexts.example.tsv" > "$COORD_DATA/config/contexts.tsv"
+HOME="$H" "$S/contexts.sh" hook --out "$XD/example.zsh"
+printf 'source %q\n' "$XD/example.zsh" > "$XD/.zshenv"
+acli_show='print -r -- "${ACLI_CONFIG_DIR-unset}"'
+eq 'example: a company shell in a company folder uses the company acli folder' "$H/.config/coordinator/company/acli" \
+  "$(HOME="$H" probe "$CO/team" company -c "$acli_show")"
+eq 'example: a personal shell in a personal folder names no acli folder' unset "$(HOME="$H" probe "$PE" personal -c "$acli_show")"
+eq 'example: a personal shell in a company folder names no acli folder' unset "$(HOME="$H" probe "$CO/team" personal -c "$acli_show")"
+cp "$XD/pristine" "$XD/.zshenv"
+ok 'the cutover verifies the company acli copy before moving the default aside' \
+  grep -qE 'ACLI_CONFIG_DIR=<company acli folder> acli jira auth status.*Only when all three pass.*mv ~/.config/acli ~/.config/acli.moved' "$ROOT/playbooks/setup.md"
+ok 'the final checks ask acli in the company and the personal session' \
+  grep -qE 'company path .*acli jira auth status.* personal path .*acli jira auth status` are not signed in' "$ROOT/playbooks/setup.md"
