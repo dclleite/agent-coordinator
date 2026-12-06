@@ -104,7 +104,7 @@ prepare() {
 # (a personal account in the coordinator's folder once company records exist), in output and ledger.
 stop_refused() {
   local t d line
-  for t in "$DATA"/tasks/*/*/task.md; do
+  while IFS= read -r t <&3; do
     [ -f "$t" ] && [ "$(field "$t" status)" = open ] || continue
     d=$(dirname "$t"); [ -f "$d/agents.tsv" ] || continue
     while IFS= read -r line || [ -n "$line" ]; do
@@ -115,7 +115,7 @@ stop_refused() {
       echo "stop_thread=$F8"
       "$SCRIPTS/ledger.sh" "$1" decision "stop $F1 $F2 thread $F8 of $(name_of "$d"): $F5 now refuses its account" || exit $?
     done < "$d/agents.tsv"
-  done
+  done 3< <(each_task task.md)
 }
 
 model_of() { # <provider> <tier>: sets MODEL and EFFORT
@@ -156,7 +156,7 @@ cleanup() {
   for f in ${CLEAN[@]+"${CLEAN[@]}"}; do rm -f "$f"; done
   # A failed "new" leaves no half-made task: the message is still in the caller's hands.
   if [ "$COMPLETE" != 1 ] && [ -n "$NEWDIR" ]; then
-    case "$NEWDIR" in "$DATA"/tasks/*/*) rm -rf "$NEWDIR" ;; esac
+    case "$NEWDIR" in "$DATA"/tasks/*/*|"$LOCAL_DATA"/tasks/*/*) rm -rf "$NEWDIR" ;; esac
   fi
 }
 trap cleanup EXIT
@@ -307,7 +307,7 @@ case "$cmd" in
     [ $# -le 1 ] || die 2 "$usage"
     want=${1:-}
     rows=$(
-      for t in "$DATA"/tasks/*/*/task.md; do
+      while IFS= read -r t <&3; do
         [ -f "$t" ] && [ "$(field "$t" status)" = open ] || continue
         d=$(dirname "$t")
         if [ -n "$want" ]; then
@@ -317,7 +317,7 @@ case "$cmd" in
         sub_row "$d"
         printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$(field "$t" created)" "$(name_of "$d")" "$(field "$t" title)" \
           "$(field "$t" stage)" "${SUB_THREAD:--}" "$d"
-      done | sort | cut -f2-
+      done 3< <(each_task task.md) | sort | cut -f2-
     )
     if [ -z "$rows" ]; then echo none; else printf '%s\n' "$rows"; fi ;;
   *) die 2 "$usage" ;;

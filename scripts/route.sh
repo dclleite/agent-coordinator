@@ -1,6 +1,6 @@
 #!/bin/bash
 # route.sh provider|scope <path> | check <provider> <path> | check-task <provider> <task-dir>
-#          | pick <task-dir> [<repo>] | candidates <task-dir> [<repo>] | worktree-home
+#          | pick <task-dir> [<repo>] | candidates <task-dir> [<repo>] | accepts <scope> | worktree-home
 set -u
 . "$(dirname "$0")/lib.sh"
 ROUTING=$DATA/config/routing.tsv
@@ -86,14 +86,14 @@ intersect() {
   echo "$out"
 }
 
-# The coordinator's folders: DATA, the main checkout of ROOT and of DATA, and every worktree of it that lies
-# under that checkout or under DATA or holds a .private, so a script run from a worktree still guards the rest.
+# The coordinator's folder: the main checkout of ROOT and of LOCAL_DATA, and every worktree of it that lies under
+# that checkout or holds a .private, so a script run from a worktree still guards the rest.
 # A worktree elsewhere with no .private holds only tracked, public files: the routing table decides there.
-coord_bases() {
+folder_bases() {
   local d common main wt free=0
-  printf '%s\n' "$DATA"
+  printf '%s\n' "$LOCAL_DATA"
   if command -v git >/dev/null 2>&1; then
-    for d in "$ROOT" "$DATA"; do
+    for d in "$ROOT" "$LOCAL_DATA"; do
       common=$(cd "$d" 2>/dev/null && common=$(git rev-parse --git-common-dir 2>/dev/null) && cd "$common" && pwd -P) || continue
       [ "$(basename "$common")" = .git ] || continue
       main=$(dirname "$common")
@@ -112,37 +112,53 @@ coord_bases() {
 
 lower() { printf '%s' "$1" | tr 'A-Z' 'a-z'; }
 
-# outside_worktree <main-checkout> <worktree>: a worktree outside the main checkout and DATA, with no .private.
+# outside_worktree <main-checkout> <worktree>: a worktree outside the main checkout and every data root, with no .private.
 outside_worktree() {
-  local w m d
-  w=$(lower "$(physical "$2")"); m=$(lower "$(physical "$1")"); d=$(lower "$(physical "$DATA")")
+  local w m r d
+  w=$(lower "$(physical "$2")"); m=$(lower "$(physical "$1")")
   [ -n "$w" ] && [ -n "$m" ] && [ "$w" != "$m" ] || return 1
   case "$w/" in "$m"/*) return 1 ;; esac
-  [ -z "$d" ] || case "$w/" in "$d"/*) return 1 ;; esac
+  for r in "${DATA_ROOTS[@]}"; do
+    d=$(lower "$(physical "$r")")
+    [ -z "$d" ] || case "$w/" in "$d"/*) return 1 ;; esac
+  done
   [ ! -e "$2/.private" ] && [ ! -L "$2/.private" ]
 }
 
-inside() {
-  local low base
-  low=$(printf '%s' "$1" | tr 'A-Z' 'a-z')
-  while IFS= read -r base; do
+# under <path> <base>...: the path (lower-case physical form) lies in one of the bases.
+under() {
+  local low=$1 base; shift
+  for base in "$@"; do
     [ -n "$base" ] || continue
     base=$(resolve "$base") || continue
-    base=$(printf '%s' "${base%/}" | tr 'A-Z' 'a-z')
+    base=$(lower "${base%/}")
     case "$low/" in "$base"/*) return 0 ;; esac
-  done < <(coord_bases)
+  done
   return 1
 }
 
-# Scopes that hold at least one task folder.
+in_folder() { local b=(); while IFS= read -r l; do b+=("$l"); done < <(folder_bases); under "$(lower "$1")" "${b[@]}"; }
+inside() { in_folder "$1" || under "$(lower "$1")" "${DATA_ROOTS[@]}"; }
+
+# Scopes that hold at least one task folder in data root <root>.
 busy_scopes() {
   local d
-  for d in "$DATA"/tasks/*/; do
+  for d in "$1"/tasks/*/; do
     [ -d "$d" ] || continue
     set -- "$d"*/task.md
     [ -e "$1" ] && basename "$d"
   done
   return 0
+}
+
+# The data roots whose records an agent at <path> has within reach: the one it is in, and every root
+# that lies in the coordinator's folder when the path does too. A data root elsewhere does not reach the folder.
+roots_reaching() {
+  local r here=no
+  in_folder "$1" && here=yes
+  for r in "${DATA_ROOTS[@]}"; do
+    if under "$(lower "$1")" "$r" || { [ "$here" = yes ] && in_folder "$(resolve "$r")"; }; then echo "$r"; fi
+  done
 }
 
 refuse_kind() { # <provider> <accepted> <where>
@@ -151,12 +167,14 @@ refuse_kind() { # <provider> <accepted> <where>
 }
 
 check_path() {
-  local real row scope acc s
+  local real row scope acc s r
   real=$(resolve "$2") || die 1 "refused: cannot resolve '$2'"
   row=$(lookup "$real"); scope=${row##*	}
   acc=$(accepts_of "$scope")
   if inside "$real"; then
-    for s in $(busy_scopes); do acc=$(intersect "$acc" "$(accepts_of "$s")"); done
+    while IFS= read -r r; do
+      for s in $(busy_scopes "$r"); do acc=$(intersect "$acc" "$(accepts_of "$s")"); done
+    done < <(roots_reaching "$real")
     refuse_kind "$1" "$acc" "the coordinator's folder $real while records of its scopes exist"
   else
     refuse_kind "$1" "$acc" "$real ($scope scope)"
@@ -257,7 +275,7 @@ worktree_home() {
 }
 
 cmd=${1:-}
-usage="usage: route.sh provider|scope <path> | check <provider> <path> | check-task <provider> <task-dir> | pick|candidates <task-dir> [<repo>] | worktree-home"
+usage="usage: route.sh provider|scope <path> | check <provider> <path> | check-task <provider> <task-dir> | pick|candidates <task-dir> [<repo>] | accepts <scope> | worktree-home"
 case "$cmd" in
   provider|scope)
     [ $# -eq 2 ] && [ -n "$2" ] || die 2 "usage: route.sh $cmd <path>"
@@ -278,6 +296,9 @@ case "$cmd" in
     out=$(candidates "$2" "${3:-}") || exit $?
     [ -n "$out" ] || die 1 "no provider may run this $(task_scope "$2") task there: set account kinds in $PROVIDERS and $SCOPES"
     printf '%s\n' "$out" ;;
+  accepts)
+    [ $# -eq 2 ] && [ -n "$2" ] || die 2 "usage: route.sh accepts <scope>"
+    accepts_of "$2" ;;
   worktree-home)
     [ $# -eq 1 ] || die 2 "usage: route.sh worktree-home"
     worktree_home ;;

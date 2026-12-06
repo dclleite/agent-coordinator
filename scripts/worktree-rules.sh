@@ -47,16 +47,16 @@ recorded_elsewhere() {
   local real=$1 self t d line w
   [ -n "$real" ] || return 1
   self=$(physical "${2:-/nonexistent}")
-  for t in "$DATA"/tasks/*/*/task.md; do
+  while IFS= read -r t <&3; do
     [ -f "$t" ] && [ "$(field "$t" status)" = open ] || continue
     d=$(physical "${t%/task.md}")
     [ "$d" != "$self" ] && [ -f "$d/agents.tsv" ] || continue
     while IFS= read -r line; do
       split_row "$line"; w=${F6:-}
       [ -n "$w" ] && [ "$w" != - ] || continue
-      if [ "$(physical "$w")" = "$real" ]; then echo "${d#"$(physical "$DATA/tasks")"/}"; return 0; fi
+      if [ "$(physical "$w")" = "$real" ]; then d=$(task_rel "$d"); echo "${d#tasks/}"; return 0; fi
     done < "$d/agents.tsv"
-  done
+  done 3< <(each_task task.md)
   return 1
 }
 

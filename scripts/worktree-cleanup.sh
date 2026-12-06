@@ -23,7 +23,7 @@ while IFS= read -r line; do
     "$SCRIPTS/resource-done.sh" "$1" worktrees "$rid" >/dev/null
     echo "removed $wt"; removed=$((removed+1))
   else
-    row=$(printf '%s\t%s\t%s\t%s' "$repo" "$wt" "$sha" "${self#"$(physical "$DATA")"/}")
+    row=$(printf '%s\t%s\t%s\t%s' "$repo" "$wt" "$sha" "$(task_rel "$self")")
     grep -qxF "$row" "$queue" 2>/dev/null || printf '%s\n' "$row" >> "$queue"
     echo "queued $wt: removal refused, retry with scripts/cleanup-pending.sh"; queued=$((queued+1))
   fi

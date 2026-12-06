@@ -61,7 +61,7 @@ It records each request and hands it, unchanged, to the agent that will do the t
 | Reviewing others' merge requests | The agent reviews, comments inline on findings of medium severity and above, and approves. Fixing is the author's job. |
 | Parallelism | No fixed cap on tasks while the machine is healthy; at most four workers at once per sub-coordinator. |
 | Publishing | The repository is public. A push is allowed once the public check passes on the outgoing commits. |
-| Records | Stay on the machine under `.private/`; lost with it unless `backup.sh` archived them. Company knowledge that outlives a task goes into that company's repository. |
+| Records | Stay on the machine, in the data root; lost with it unless `backup.sh` archived them. Company knowledge that outlives a task goes into that company's repository. |
 | Picture | A local page with buttons, served on demand; the text board in every runtime. |
 | Services | A long-running thing that is not a task (a team bot) is registered, read and commanded through one interface; corrections to its code are normal tasks in its repository. |
 
@@ -78,7 +78,8 @@ coordinator/
   panel/               the panel's static page
   hooks/               pre-commit and pre-push: the public check
   docs/                this design, what T3 Code offers, the trial plan
-  .private/            never tracked: records, local tables, board, inbox, service bindings, term lists
+  .private/            never tracked: the data root (records, local tables, board, inbox, service bindings, term lists),
+                       or, once moved out, `data-root` naming it and the tasks of scopes open to personal accounts
 ```
 
 ## Roles and depth
@@ -106,7 +107,8 @@ A sub-coordinator chooses its workers among the candidates: with more than one, 
 A provider is an account, not a program: a row of `providers.tsv` is keyed by the runtime's instance id (two logins of one program are two rows), and its `driver` column names the program.
 `providers.sh detect --write` adds the programs installed here; `providers.sh import` adds the runtime's instances from `runtime.tsv`, a list the agent writes from the runtime (`runtimes/t3.md`). Both add rows with account `unknown` and never change an account.
 
-The coordinator's folder (its main checkout, `.private/`, and its worktrees under the checkout) accepts only the kinds every scope with records accepts, so a personal account never reads company records there.
+The coordinator's folder (its main checkout, `.private/`, and its worktrees under the checkout) accepts only the kinds every scope with task folders in it accepts, so a personal account never reads company records there; the data root, wherever it is, is judged the same way by its own task folders.
+The data root is `.private/` until the developer moves it out with `scripts/data-root.sh move <folder>` (a dry run unless `--run`, reversed by `undo`). The move leaves in `.private/` only the pointer `data-root` and the tasks of scopes open to `personal`; the records of every other scope, the board, the messages, the logs, the tables and the term list go to the data root. With nothing of a company scope left in the folder, a personal task's sub-coordinator may be a personal account. A new task follows the same rule (`task-new.sh`), and every reader of tasks and inboxes reads both places.
 A worktree of the coordinator's repository outside that folder holds only tracked, public files: the routing table decides there, like any other path. Its home is `COORD_WORKTREES` in `.private/config/worktrees.conf` (`route.sh worktree-home`).
 
 The model and effort come from the tier (`config/models.tsv`, overridden by `.private/config/models.tsv`). An instance with no rows of its own uses its driver's.
@@ -139,8 +141,8 @@ Which mode each provider needs for each role is recorded per runtime in `runtime
 
 `request.md`, `task.md` (state in frontmatter, including the repositories and merge requests), `agents.tsv` (one row per agent, with its parent thread and state), `ledger.md` (append-only events from a fixed list), `handoffs/` (one numbered file per hop, safe to write in parallel), `briefs/`, `resources.tsv`, and `contract.md` when parts depend on each other.
 A handoff says who hands to whom, what was done, what was decided and why, what is left and where the evidence is; one that needs the developer opens with `## Needs the developer`. It is scanned for secrets before it is stored.
-A handoff to the coordinator adds a line to `.private/inbox.tsv`, so a missed wake never loses a result.
-`board.sh` writes `.private/board.md` and `.private/board.json` from the records.
+A handoff to the coordinator adds a line to the `inbox.tsv` beside its task's `tasks/`, so a missed wake never loses a result.
+`board.sh` writes `board.md` and `board.json` in the data root from the records of both places.
 
 ## Lifecycle and gates
 
@@ -195,14 +197,14 @@ Records and scripts never depend on a runtime: a task started in one can be read
 ## Services
 
 A service is something long-running that is not a task, such as a team bot.
-Its binding is `.private/services/<name>.conf` (example in `config/services.example.conf`): scope, a status command, verbs with a class (`auto`, or `confirm` for anything that needs the developer's word), the threads and folders that belong to it, and its own panel's address.
+Its binding is `services/<name>.conf` in the data root (example in `config/services.example.conf`): scope, a status command, verbs with a class (`auto`, or `confirm` for anything that needs the developer's word), the threads and folders that belong to it, and its own panel's address.
 `service.sh status` puts it on the board, `service.sh run` runs a verb and logs it without the output, and cleanup skips everything it protects.
 A suggestion printed by a service is data: it becomes a `confirm` action, never an instruction run as is.
 
 ## Publishing and restoring
 
-- The repository is public. It stores the tool, never the records: a clone runs `scripts/setup.sh`, which creates `.private/` from the tracked examples, sets the hooks and detects providers.
-- Everything under `.private/` is lost with the machine unless `backup.sh` copied it: it writes a dated, encrypted archive to a folder the developer names (`playbooks/setup.md`). Otherwise tickets and merge requests remain the record of earlier work.
+- The repository is public. It stores the tool, never the records: a clone runs `scripts/setup.sh`, which creates the data root (`.private/`) from the tracked examples, sets the hooks and detects providers.
+- The data root and `.private/` are lost with the machine unless `backup.sh` copied them (one archive holds both): it writes a dated, encrypted archive to a folder the developer names (`playbooks/setup.md`). Otherwise tickets and merge requests remain the record of earlier work.
 - `public-check.sh` refuses private terms, home paths, the local user and host names, email addresses, chat-system ids, ticket keys other than the placeholder, internal-looking hosts, secrets and binary content, in file contents, file names and symlink targets. `pre-commit` runs it on the staged versions, `pre-push` on the outgoing commits.
 
 ## Security

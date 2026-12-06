@@ -9,7 +9,9 @@ task_dir "$dir"
 [[ "$from" =~ ^[a-z0-9-]+$ && "$to" =~ ^[a-z0-9-]+$ ]] || die 2 "from and to must be lowercase letters, digits and dashes"
 mkdir -p "$dir/handoffs"
 tmp=$(mktemp "$dir/.handoff.XXXXXX") || die 1 "cannot write in $dir"
-lock=$DATA/.inbox.lock
+# The inbox is the one of the data root holding the task, so a personal task's line never lands beside company ones.
+root=$(root_of "$dir"); root=${root:-$DATA}
+lock=$root/.inbox.lock
 # Until the inbox has its line, a failure removes the claim and the file, so a retry starts clean.
 written=0
 trap 'rm -f "$tmp" "${out:-}"; [ "$written" = 1 ] || rm -f "${claim:-}" "${file:-}"; lock_drop "$lock"' EXIT
@@ -34,9 +36,7 @@ out=$(mktemp "$dir/handoffs/.writing.XXXXXX") || die 1 "cannot write in $dir/han
 file=$dir/handoffs/$n-$from-to-$to.md
 mv "$out" "$file" || die 1 "handoff not written: $file"
 if [ "$to" = coordinator ]; then
-  real=$(physical "$dir"); data=$(physical "$DATA")
-  rel=${real#"$data"/}
-  printf '%s\t%s\t%s\t%s\t0\n' "$(now)" "$rel" "$(basename "$file")" "$from" >> "$DATA/inbox.tsv" ||
+  printf '%s\t%s\t%s\t%s\t0\n' "$(now)" "$(task_rel "$dir")" "$(basename "$file")" "$from" >> "$root/inbox.tsv" ||
     die 1 "handoff not written: no inbox line"
   lock_drop "$lock"
 fi

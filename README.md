@@ -91,6 +91,7 @@ Without Python 3, `scripts/status.sh` prints the same board as text.
 | `.private/tasks/<scope>/<task>/` | One task: the request, state, agents, ledger, briefs, handoffs | never |
 | `.private/config/` | Your routing, providers, scopes, models and other local tables | never |
 | `.private/` (rest) | The board, the inbox, service bindings, the private term list | never |
+| data root | Once `scripts/data-root.sh` moves it out of the folder: everything above except the tasks of scopes open to personal accounts; `.private/data-root` names it | never |
 
 The repository is public, so tracked files use placeholders (`<company-repo>`, `ABC-123`, `acme`, `example.invalid`).
 `scripts/public-check.sh` runs in the `pre-commit` and `pre-push` hooks and refuses a private term, a home path, your user or host name, an email address, a chat-system id, a real ticket key, an internal-looking host, a secret or binary content, in file contents, file names and commit messages.

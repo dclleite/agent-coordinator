@@ -16,11 +16,11 @@ else run=(env); fi
 dirs=()
 case "${1:-}" in
   ''|--all)
-    for f in "$DATA"/tasks/*/*/task.md; do
+    while IFS= read -r f <&3; do
       [ -f "$f" ] || continue
       [ "${1:-}" = --all ] || [ "$(field "$f" status)" = open ] || continue
       dirs+=("${f%/task.md}")
-    done ;;
+    done 3< <(each_task task.md) ;;
   -*) die 2 "$usage" ;;
   *) task_dir "$1"; dirs=("$1") ;;
 esac

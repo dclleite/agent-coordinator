@@ -79,6 +79,9 @@ def frontmatter(path):
 class Panel:
     def __init__(self, a):
         self.data = a.data
+        # The data root, then the folder's own .private when the data root lives elsewhere (lib.sh, LOCAL_DATA).
+        own = a.folder_data
+        self.roots = [a.data] + ([own] if own and os.path.realpath(own) != os.path.realpath(a.data) else [])
         self.scripts = a.scripts
         self.page_path = a.page
         self.actions_path = a.actions
@@ -110,23 +113,28 @@ class Panel:
         except OSError:
             pass
 
+    def task_folders(self):
+        """(scope, folder, absolute dir) for every folder under tasks/<scope>/ of every data root."""
+        for data in self.roots:
+            root = os.path.join(data, "tasks")
+            try:
+                scopes = sorted(os.listdir(root))
+            except OSError:
+                continue
+            for s in scopes:
+                sd = os.path.join(root, s)
+                if not os.path.isdir(sd):
+                    continue
+                for t in sorted(os.listdir(sd)):
+                    yield s, t, os.path.join(sd, t)
+
     def open_tasks(self):
         """Relative id -> (absolute dir, frontmatter) for every open task folder."""
         found = {}
-        root = os.path.join(self.data, "tasks")
-        try:
-            scopes = sorted(os.listdir(root))
-        except OSError:
-            return found
-        for s in scopes:
-            sd = os.path.join(root, s)
-            if not os.path.isdir(sd):
-                continue
-            for t in sorted(os.listdir(sd)):
-                d = os.path.join(sd, t)
-                fm = frontmatter(os.path.join(d, "task.md"))
-                if fm.get("status") == "open":
-                    found[s + "/" + t] = (d, fm)
+        for s, t, d in self.task_folders():
+            fm = frontmatter(os.path.join(d, "task.md"))
+            if fm.get("status") == "open":
+                found[s + "/" + t] = (d, fm)
         return found
 
     def services(self):
@@ -203,11 +211,12 @@ class Panel:
         except (OSError, subprocess.TimeoutExpired):
             found = None
         if found is not None:
-            root = os.path.realpath(os.path.join(self.data, "tasks"))
             for line in p.stdout.decode("utf-8", "replace").splitlines():
                 c = line.split("\t")
                 if len(c) == 3 and all(c):
-                    found.setdefault(os.path.relpath(os.path.realpath(c[0]), root), []).append({"kind": c[1], "id": c[2]})
+                    # Keyed scope/folder: the last two parts of the task folder, whichever data root holds it.
+                    key = "/".join(os.path.realpath(c[0]).split(os.sep)[-2:])
+                    found.setdefault(key, []).append({"kind": c[1], "id": c[2]})
         if task_dir is None:
             with self.stop_lock:
                 self.stop_cache, self.stop_at = found, time.monotonic()
@@ -324,35 +333,25 @@ class Panel:
         """Closed tasks, newest first; and per open task, keyed scope/folder: its ledger tail, when its record last
         changed, and the "Needs the developer" section of its latest handoff to the coordinator."""
         closed, ledgers, activity, needs = [], {}, {}, {}
-        root = os.path.join(self.data, "tasks")
-        try:
-            scopes = sorted(os.listdir(root))
-        except OSError:
-            return closed, ledgers, activity, needs
-        for s in scopes:
-            sd = os.path.join(root, s)
-            if not os.path.isdir(sd):
-                continue
-            for t in sorted(os.listdir(sd)):
-                d = os.path.join(sd, t)
-                fm = frontmatter(os.path.join(d, "task.md"))
-                ledger = os.path.join(d, "ledger.md")
-                if fm.get("status") == "open":
-                    ledgers[s + "/" + t] = ledger_tail(ledger, LEDGER_TAIL)
-                    when = last_change(d)
-                    if when:
-                        activity[s + "/" + t] = datetime.datetime.fromtimestamp(when).astimezone().isoformat(timespec="seconds")
-                    text = needs_section(os.path.join(d, "handoffs"))
-                    if text:
-                        needs[s + "/" + t] = text
-                elif fm.get("status") == "closed":
-                    try:
-                        when = os.path.getmtime(ledger if os.path.exists(ledger) else os.path.join(d, "task.md"))
-                    except OSError:
-                        when = 0
-                    closed.append({"task": s + "/" + t, "key": fm.get("key", ""), "title": fm.get("title", ""),
-                                   "stage": fm.get("stage", ""), "scope": s, "_t": when,
-                                   "last": datetime.datetime.fromtimestamp(when).astimezone().isoformat(timespec="seconds")})
+        for s, t, d in self.task_folders():
+            fm = frontmatter(os.path.join(d, "task.md"))
+            ledger = os.path.join(d, "ledger.md")
+            if fm.get("status") == "open":
+                ledgers[s + "/" + t] = ledger_tail(ledger, LEDGER_TAIL)
+                when = last_change(d)
+                if when:
+                    activity[s + "/" + t] = datetime.datetime.fromtimestamp(when).astimezone().isoformat(timespec="seconds")
+                text = needs_section(os.path.join(d, "handoffs"))
+                if text:
+                    needs[s + "/" + t] = text
+            elif fm.get("status") == "closed":
+                try:
+                    when = os.path.getmtime(ledger if os.path.exists(ledger) else os.path.join(d, "task.md"))
+                except OSError:
+                    when = 0
+                closed.append({"task": s + "/" + t, "key": fm.get("key", ""), "title": fm.get("title", ""),
+                               "stage": fm.get("stage", ""), "scope": s, "_t": when,
+                               "last": datetime.datetime.fromtimestamp(when).astimezone().isoformat(timespec="seconds")})
         closed.sort(key=lambda c: c["_t"], reverse=True)
         for c in closed:
             del c["_t"]
@@ -799,6 +798,7 @@ def write_atomic(path, text):
 
 def main():
     p = argparse.ArgumentParser()
+    p.add_argument("--folder-data", default="")
     for k in ("data", "scripts", "page", "actions", "locales", "lang", "token-file", "port-from", "idle-min", "refresh-sec"):
         p.add_argument("--" + k, required=True)
     a = p.parse_args()

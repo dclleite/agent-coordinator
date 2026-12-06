@@ -3,7 +3,7 @@
 You are in this runtime when `T3CODE_THREAD_ID` is not set: a plain terminal session of any agent, opened on this repository.
 The records, the scripts and every rule in `AGENTS.md` work the same; only launch, wait, read and steer change.
 Start the coordinator with `COORD_ROLE=coordinator` in its environment, so the guard checks that session and no other.
-The developer's message goes into `.private/messages/` through the agent's own file-writing tool (Write, or `apply_patch` adding the file); a provider with neither has the developer save the file, never a shell heredoc, `printf`, `echo` or `cp`.
+The developer's message goes into `messages/` of the data root (`.private/`, or the folder `.private/data-root` names) through the agent's own file-writing tool (Write, or `apply_patch` adding the file); a provider with neither has the developer save the file, never a shell heredoc, `printf`, `echo` or `cp`.
 Trial A11 ran the `t3` command and a headless `claude -p` launch end to end (`docs/trial-plan.md`); the tmux path is not exercised, and `scripts/dispatch.sh launch` and `scripts/live.sh` are covered by tests.
 
 ## Headless agents: `dispatch.sh launch`

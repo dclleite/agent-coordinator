@@ -8,6 +8,8 @@ set -u
 # Fast path, no fork: the hook fires on every tool call of every session in this folder.
 _dir=${0%/*}; [ "$_dir" != "$0" ] || _dir=.
 _data=${COORD_DATA:-${COORD_ROOT:-$_dir/..}/.private}
+# The claimed thread lives in the data root; missing the pointer here would switch the guard off unnoticed.
+[ -n "${COORD_DATA:-}" ] || [ ! -f "$_data/data-root" ] || { read -r _data < "$_data/data-root" || true; }
 _thread=${T3CODE_THREAD_ID:-${CLAUDE_CODE_SESSION_ID:-}}
 if [ "${1:-}" != claim ] && [ "${1:-}" != replay ] && [ "${COORD_ROLE:-}" != coordinator ]; then
   [ -f "$_data/coordinator-thread" ] || exit 0
@@ -36,14 +38,14 @@ if [ "${1:-}" = claim ]; then
   elif [ -n "${T3CODE_THREAD_ID:-}" ]; then echo "no T3 environment on record: run guard.sh claim <environmentId from the runtime> once on this machine"; fi
   # Their handoffs now wake the new thread (handoff-write.sh reads the file), but the runtime still reports to the old one.
   if [ -n "$prev" ] && [ "$prev" != "$_thread" ]; then
-    for a in "$DATA"/tasks/*/*/agents.tsv; do
+    while IFS= read -r a <&3; do
       [ -f "$a" ] || continue
       while IFS= read -r line || [ -n "$line" ]; do
         [ -n "$line" ] || continue; agent_row "$line"
         [ "$F10" = "$prev" ] && { [ "$F11" = running ] || [ "$F11" = waiting ]; } || continue
         printf 'under the previous thread: %s %s %s (%s)\n' "${a%/agents.tsv}" "$F1" "$F8" "$F11"
       done < "$a"
-    done
+    done 3< <(each_task agents.tsv)
   fi
   exit 0
 fi
@@ -377,9 +379,9 @@ fi
 
 case "$rule" in
   shell) why="the coordinator runs only scripts/dispatch.sh, report.sh, notify-check.sh, status.sh, hold.sh, service.sh, panel.sh and guard.sh, never fed by a pipe, and read-only commands on its own folder" ;;
-  message) why="the developer's message is written to .private/messages/ with the Write tool, never a shell heredoc, printf, echo or cp, which can alter it" ;;
+  message) why="the developer's message is written to $DATA/messages/ with the Write tool, never a shell heredoc, printf, echo or cp, which can alter it" ;;
   read) why="the coordinator reads and searches only inside its own folder" ;;
-  write) why="the coordinator writes only message and context files inside its data folder" ;;
+  write) why="the coordinator writes only message and context files inside its data root, $DATA" ;;
   *) why="$tool is not one of the coordinator's tools" ;;
 esac
 line="Coordinator guard ($mode): $why. Delegate the work instead: scripts/dispatch.sh new for a new task, scripts/dispatch.sh add for an open one."

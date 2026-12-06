@@ -1,5 +1,6 @@
 #!/bin/bash
-# backup.sh [--plain]   writes a dated archive of the data folder to the destination in .private/config/backup.conf
+# backup.sh [--plain]   writes a dated archive of the data root (and of the folder's own .private when the data root
+#   lives elsewhere) to the destination in config/backup.conf of the data root
 # Its keys (destination, recipient, exclude) are described in playbooks/setup.md.
 set -u -o pipefail
 . "$(dirname "$0")/lib.sh"
@@ -15,8 +16,17 @@ case "$dest" in "~"/*) dest=$HOME/${dest#"~/"} ;; esac
 case "$dest" in /*) ;; *) die 1 "destination must be an absolute local folder: $dest" ;; esac
 [ -d "$dest" ] || die 1 "destination folder does not exist: $dest"
 [ -d "$DATA" ] || die 1 "no data folder: $DATA"
-data=$(physical "$DATA"); d=$(physical "$dest")
-case "$d/" in "$data"/*) die 1 "destination is inside the data folder, which would archive itself: $dest" ;; esac
+d=$(physical "$dest")
+members=()
+for r in "${DATA_ROOTS[@]}"; do
+  [ -d "$r" ] || continue
+  data=$(physical "$r")
+  case "$d/" in "$data"/*) die 1 "destination is inside the data folder, which would archive itself: $dest" ;; esac
+  # Both go in as top-level folders: one name for two of them would mix their files on restore.
+  case " ${names:-} " in *" $(basename "$data") "*) die 1 "the data roots share the name $(basename "$data"): rename one" ;; esac
+  names="${names:-} $(basename "$data")"
+  members+=(-C "$(dirname "$data")" "$(basename "$data")")
+done
 
 if [ -n "$recipient" ]; then
   case "$recipient" in
@@ -36,6 +46,6 @@ name=coordinator-private-$(date +%Y%m%d-%H%M%S).tar.gz$ext
 out=$d/$name; tmp=$d/.$name.part
 umask 077
 trap 'rm -f "$tmp"' EXIT
-tar -C "$(dirname "$data")" "${excludes[@]}" -czf - "$(basename "$data")" | enc "$tmp" || die 1 "archive not written"
+tar "${excludes[@]}" -czf - "${members[@]}" | enc "$tmp" || die 1 "archive not written"
 mv "$tmp" "$out" || die 1 "cannot write $out"
 echo "written: $out ($(du -h "$out" | cut -f1 | tr -d ' ')$([ -n "$ext" ] && echo ", encrypted to $recipient" || echo ", plain"))"

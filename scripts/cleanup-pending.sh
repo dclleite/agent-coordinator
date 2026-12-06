@@ -16,15 +16,16 @@ while IFS= read -r line; do
     echo "kept $wt: protected by a service"; kept=$((kept+1)); printf '%s\n' "$line" >> "$left"; continue
   fi
   if [ ! -e "$wt" ]; then git -C "$repo" worktree prune 2>/dev/null; echo "gone $wt"; removed=$((removed+1)); continue; fi
-  if reason=$(keep_reason "$repo" "$wt" "${owner:+$DATA/$owner}"); then
+  owner=${owner:+$(task_at "$owner")}
+  if reason=$(keep_reason "$repo" "$wt" "$owner"); then
     echo "kept $wt: $reason"; kept=$((kept+1)); printf '%s\n' "$line" >> "$left"; continue
   fi
   if ! reason=$(worktree_removable "$repo" "$wt" "$sha"); then
     echo "kept $wt: $reason"; kept=$((kept+1)); printf '%s\n' "$line" >> "$left"; continue
   fi
-  rid=$(made_record "$(physical "$wt")" "$DATA/$owner")
+  rid=$(made_record "$(physical "$wt")" "$owner")
   if git -C "$repo" worktree remove "$(physical "$wt")"; then
-    "$SCRIPTS/resource-done.sh" "$DATA/$owner" worktrees "$rid" >/dev/null
+    "$SCRIPTS/resource-done.sh" "$owner" worktrees "$rid" >/dev/null
     echo "removed $wt"; removed=$((removed+1))
   else queued=$((queued+1)); printf '%s\n' "$line" >> "$left"; fi
 done < "$queue"

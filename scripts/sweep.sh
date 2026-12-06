@@ -51,9 +51,9 @@ state_of() { # <count> <limit>
 
 open_tasks() {
   local t
-  for t in "$DATA"/tasks/*/*/task.md; do
+  while IFS= read -r t <&3; do
     [ -f "$t" ] && [ "$(field "$t" status)" = open ] && dirname "$t"
-  done
+  done 3< <(each_task task.md)
 }
 # Ids of <kind> that an open task owns: its open resources.tsv rows, plus the related records below.
 owned_ids() {
@@ -102,10 +102,10 @@ case "${1:-}" in
   esac ;;
 
 --worktrees)
-  for d in "$DATA"/tasks/*/*/; do
+  while IFS= read -r d <&3; do
     [ -f "$d/agents.tsv" ] && awk -F'\t' '$6!="-" && $6!="" {print $6}' "$d/agents.tsv"
     [ -f "$d/resources.tsv" ] && awk -F'\t' '$1=="worktrees" && $5=="-" {print $2}' "$d/resources.tsv"
-  done | sort -u | while IFS= read -r wt; do [ -d "$wt" ] && echo "$wt"; done ;;
+  done 3< <(each_task '') | sort -u | while IFS= read -r wt; do [ -d "$wt" ] && echo "$wt"; done ;;
 
 --stoppable)
   # One listing per kind that has open rows, whatever the number of tasks; a listing that does not answer offers nothing.

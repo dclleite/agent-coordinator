@@ -8,10 +8,10 @@ case "$1" in
   on|off)
     if [ "$2" = "--all" ]; then
       if [ "$1" = on ]; then now > "$global"; else rm -f "$global"; fi
-      for t in "$DATA"/tasks/*/*/task.md; do
+      while IFS= read -r t <&3; do
         [ -f "$t" ] && [ "$(field "$t" status)" = open ] || continue
         "$SCRIPTS/ledger.sh" "$(dirname "$t")" hold "global merge hold $1"
-      done
+      done 3< <(each_task task.md)
     else
       task_dir "$2"
       if [ "$1" = on ]; then v=yes; else v=no; fi

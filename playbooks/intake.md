@@ -6,7 +6,7 @@ A message that is only `coordinator-notify: handoff <path>` is not the developer
 
 ## Which task
 
-- Write the developer's message to a file under `.private/messages/` with the Write tool, never a shell heredoc, `printf`, `echo` or `cp`. Every `dispatch.sh` call below reads that file with `<`: the guard refuses a pipe.
+- Write the developer's message to a file under `messages/` of the data root (`.private/`, or the folder `.private/data-root` names) with the Write tool, never a shell heredoc, `printf`, `echo` or `cp`. Every `dispatch.sh` call below reads that file with `<`: the guard refuses a pipe.
 - `scripts/dispatch.sh tasks <words from the message>` lists the open tasks that match: key or slug, title, stage, sub-coordinator thread, task folder.
 - One line: the message belongs to that task. Several lines: ask the developer one short question. `none`: a new task.
 - One message about two tasks is appended whole to both.

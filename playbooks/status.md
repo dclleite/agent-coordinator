@@ -21,4 +21,4 @@ It is answered from the records plus a live look, never from memory of the conve
 ## A picture
 
 - The panel shows the same board in a browser page, with buttons: `scripts/panel.sh start` prints its address with its key (`panel.sh url` prints it again; the page refuses an address without it) (it starts nothing when one is already running), `panel.sh status` says whether it runs, `panel.sh stop` ends it. It stops by itself when nobody looks at it, and the reaper stops one that did not.
-- Where the runtime can draw a page in the thread, it may show the board instead; in plain text, print `.private/board.md`.
+- Where the runtime can draw a page in the thread, it may show the board instead; in plain text, print `board.md` of the data root.

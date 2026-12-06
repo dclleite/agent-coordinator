@@ -42,11 +42,11 @@ ok "a refused routing row is explained" grep -qF "every \`route.sh\` call stops 
 ok "--repo must lie in the scope" grep -qF "it must lie in the task's scope" "$ROOT/playbooks/intake.md"
 
 # Lines the second review made true.
-ok "the message folder is named, passed with <" grep -qF 'a file under `.private/messages/`' "$ROOT/AGENTS.md"
-ok "rule 1 names the Write tool" grep -qF '`.private/messages/` with the Write tool, never a shell heredoc' "$ROOT/AGENTS.md"
+ok "the message folder is named, passed with <" grep -qF 'a file under `messages/` in the data root' "$ROOT/AGENTS.md"
+ok "rule 1 names the Write tool" grep -qF '`.private/data-root` names) with the Write tool, never a shell heredoc' "$ROOT/AGENTS.md"
 ok "intake names the Write tool" grep -qF 'with the Write tool, never a shell heredoc' "$ROOT/playbooks/intake.md"
 ok "terminal runtime: the equivalent without a Write tool" grep -qF 'a provider with neither has the developer save the file' "$ROOT/runtimes/terminal.md"
-ok "intake names the message folder" grep -qF '.private/messages/' "$ROOT/playbooks/intake.md"
+ok "intake names the message folder" grep -qF '`messages/` of the data root' "$ROOT/playbooks/intake.md"
 ok "intake: < not a pipe" grep -qF 'with `<`' "$ROOT/playbooks/intake.md"
 ok "intake: a stop_thread line is acted on" grep -qF 'stop_thread=' "$ROOT/playbooks/intake.md"
 ok "intake: omit --repo when the first repository is personal" grep -qF 'omit `--repo`' "$ROOT/playbooks/intake.md"

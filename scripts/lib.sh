@@ -1,15 +1,60 @@
 # Sourced by every script. COORD_ROOT overrides the root (tests use it).
 SCRIPTS=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 if [ -n "${COORD_ROOT:-}" ]; then ROOT=$COORD_ROOT; else ROOT=$(cd "$SCRIPTS/.." && pwd -P); fi
-# Everything sensitive (task records, board, local routing) lives under DATA, which git ignores.
-DATA=${COORD_DATA:-$ROOT/.private}
-# A git worktree of this repository has no data folder of its own: it shares the main checkout's.
-if [ -z "${COORD_DATA:-}" ] && [ ! -d "$DATA" ]; then
-  _common=$(cd "$ROOT" 2>/dev/null && git rev-parse --git-common-dir 2>/dev/null) || _common=""
-  case "$_common" in /*/.git) [ -d "${_common%/.git}/.private" ] && DATA=${_common%/.git}/.private ;; esac
-fi
-
 die() { local code=$1; shift; echo "$*" >&2; exit "$code"; }
+
+# LOCAL_DATA is the folder's own .private, which git ignores; a git worktree shares the main checkout's.
+# DATA is the data root: LOCAL_DATA, or the folder .private/data-root names (scripts/data-root.sh).
+# When they differ, LOCAL_DATA keeps only the tasks of scopes open to personal accounts, and DATA all the rest.
+# COORD_DATA (and COORD_LOCAL_DATA) override both; the pointer is then not read.
+LOCAL_DATA=$ROOT/.private
+if [ ! -d "$LOCAL_DATA" ]; then
+  _common=$(cd "$ROOT" 2>/dev/null && git rev-parse --git-common-dir 2>/dev/null) || _common=""
+  case "$_common" in /*/.git) [ -d "${_common%/.git}/.private" ] && LOCAL_DATA=${_common%/.git}/.private ;; esac
+fi
+if [ -n "${COORD_DATA:-}" ]; then
+  DATA=$COORD_DATA; LOCAL_DATA=${COORD_LOCAL_DATA:-$COORD_DATA}
+elif [ -f "$LOCAL_DATA/data-root" ]; then
+  DATA=; read -r DATA < "$LOCAL_DATA/data-root" || true
+  # A missing root must stop every script: falling back to the folder would hide every company record.
+  case "$DATA" in /*) [ -d "$DATA" ] || die 2 "the data root $DATA named in $LOCAL_DATA/data-root does not exist" ;;
+    *) die 2 "$LOCAL_DATA/data-root must hold one absolute path" ;; esac
+else
+  DATA=$LOCAL_DATA
+fi
+DATA_ROOTS=("$DATA"); [ "$LOCAL_DATA" = "$DATA" ] || DATA_ROOTS+=("$LOCAL_DATA")
+
+# each_task <name>: that file (a glob is allowed) of every task folder in every data root, one per line.
+each_task() {
+  local r f
+  for r in "${DATA_ROOTS[@]}"; do for f in "$r"/tasks/*/*/$1; do [ -e "$f" ] && printf '%s\n' "$f"; done; done
+  return 0
+}
+
+# root_of <path>: the data root that holds it; empty when none does.
+root_of() {
+  local real r p
+  real=$(physical "$1"); [ -n "$real" ] || real=$1
+  for r in "${DATA_ROOTS[@]}"; do
+    p=$(physical "$r"); [ -n "$p" ] || continue
+    case "$real/" in "$p"/*) echo "$r"; return 0 ;; esac
+  done
+}
+
+# task_rel <task-dir>: tasks/<scope>/<task> relative to its data root (its physical path when no root holds it).
+task_rel() {
+  local real r
+  real=$(physical "$1"); r=$(root_of "$1")
+  if [ -n "$r" ]; then echo "${real#"$(physical "$r")"/}"; else echo "$real"; fi
+}
+
+# task_at <rel> [<root>]: that task folder, in <root> when it is there, else in whichever data root holds it.
+task_at() {
+  local r
+  case "$1" in /*) echo "$1"; return 0 ;; esac
+  for r in ${2:+"$2"} "${DATA_ROOTS[@]}"; do [ -d "$r/$1" ] && { echo "$r/$1"; return 0; }; done
+  echo "${2:-$DATA}/$1"
+}
 
 now() {
   if [ -n "${COORD_NOW:-}" ]; then echo "$COORD_NOW"
@@ -150,7 +195,7 @@ agent_run_ours() {
   local n=$1 rec now
   case "$n" in ''|*[!0-9]*|0*|1) return 1 ;; esac
   kill -0 -- "-$n" 2>/dev/null || return 1
-  rec=$(cat "$DATA"/tasks/*/*/runs/*.start 2>/dev/null | awk -F'\t' -v p="$n" '$1==p && $2!="" {print $2}')
+  rec=$(each_task 'runs/*.start' | while IFS= read -r f; do cat "$f"; done 2>/dev/null | awk -F'\t' -v p="$n" '$1==p && $2!="" {print $2}')
   [ -n "$rec" ] || return 1
   now=$(proc_start "$n")
   # The leader is gone and its group lives on: no new process can get an id still used as a group id.

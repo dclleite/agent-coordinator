@@ -21,13 +21,13 @@ if [ "${1:-}" = --mark ]; then
   [ -n "$age" ] && [ "$age" -le "$max" ] ||
     die 1 "refused: process $n started ${age:-?}s ago; mark an agent within ${max}s of starting it"
   self=$(physical "$2")
-  for f in "$DATA"/tasks/*/*/runs/*.start; do
+  while IFS= read -r f <&3; do
     [ -f "$f" ] || continue
     d=$(physical "${f%/runs/*}"); [ "$d" != "$self" ] || continue
     if N=$n S=$start awk -F'\t' '$1==ENVIRON["N"] && $2==ENVIRON["S"] {f=1} END {exit !f}' "$f"; then
-      die 1 "refused: pid:$n is already recorded by ${d#"$(physical "$DATA/tasks")"/}"
+      die 1 "refused: pid:$n is already recorded by $(r=$(task_rel "$d"); echo "${r#tasks/}")"
     fi
-  done
+  done 3< <(each_task 'runs/*.start')
   mkdir -p "$2/runs" && printf '%s\t%s\n' "$n" "$start" > "$2/runs/pid-$n.start" || die 1 "cannot write in $2/runs"
   echo "marked: pid:$n"; exit 0
 fi

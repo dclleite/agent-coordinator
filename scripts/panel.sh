@@ -87,7 +87,7 @@ start)
   if alive; then url; exit 0; fi
   stop >/dev/null
   (umask 077; python3 -c 'import secrets; print(secrets.token_urlsafe(32))' > "$P/token") || die 1 "cannot write the token"
-  COORD_DATA=$DATA nohup python3 "$SCRIPTS/panel-server.py" --data "$DATA" --scripts "$SCRIPTS" \
+  COORD_DATA=$DATA COORD_LOCAL_DATA=$LOCAL_DATA nohup python3 "$SCRIPTS/panel-server.py" --data "$DATA" --folder-data "$LOCAL_DATA" --scripts "$SCRIPTS" \
     --page "$SCRIPTS/../panel/index.html" --actions "$ROOT/config/panel-actions.tsv" --locales "$LOCALES" --lang "$lang" --token-file "$P/token" \
     --port-from "$from" --idle-min "$idle" --refresh-sec "$refresh" </dev/null >/dev/null 2>&1 &
   i=0; while [ $i -lt 300 ]; do

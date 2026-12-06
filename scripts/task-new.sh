@@ -9,8 +9,17 @@ cut -f3 "$DATA/config/routing.tsv" 2>/dev/null | grep -qxF -- "$scope" || die 2 
 [[ "$slug" =~ ^[a-z0-9][a-z0-9-]*$ ]] || die 2 "slug must be lowercase letters, digits and dashes"
 case "$title" in *$'\n'*) die 2 "title must be one line" ;; esac
 if [ "$key" = "-" ]; then name=$slug; else name=$key-$slug; fi
-dir=$DATA/tasks/$scope/$name
-[ ! -e "$dir" ] || die 1 "task already exists: $dir"
+# With the data root outside the folder, a scope open to personal accounts keeps its tasks in the folder's own .private,
+# so a personal agent can run there; every other scope stays in the data root.
+root=$DATA
+if [ "$LOCAL_DATA" != "$DATA" ] && [ ! -d "$DATA/tasks/$scope" ]; then
+  acc=$("$SCRIPTS/route.sh" accepts "$scope") || exit $?
+  case ",$acc," in *,personal,*) root=$LOCAL_DATA ;; esac
+fi
+[ "$root" = "$LOCAL_DATA" ] || [ ! -d "$LOCAL_DATA/tasks/$scope" ] ||
+  die 1 "refused: the $scope scope's tasks are in $LOCAL_DATA/tasks but belong in $DATA/tasks: run scripts/data-root.sh move $DATA"
+for r in "${DATA_ROOTS[@]}"; do [ ! -e "$r/tasks/$scope/$name" ] || die 1 "task already exists: $r/tasks/$scope/$name"; done
+dir=$root/tasks/$scope/$name
 mkdir -p "$dir/handoffs"
 : > "$dir/request.md"; : > "$dir/ledger.md"; : > "$dir/agents.tsv"
 {

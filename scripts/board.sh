@@ -73,11 +73,11 @@ for f in "$DATA"/services/*.conf; do
 done > "$parts/loopmap"
 
 # Open tasks, needs-you first, then oldest first.
-for t in "$DATA"/tasks/*/*/task.md; do
+while IFS= read -r t <&3; do
   [ -f "$t" ] && [ "$(field "$t" status)" = open ] || continue
   if [ "$(field "$t" needs_developer)" = yes ]; then o=0; else o=1; fi
   printf '%s\t%s\t%s\n' "$o" "$(field "$t" created)" "$(dirname "$t")"
-done | sort -t$'\t' -k1,1 -k2,2 | cut -f3 > "$parts/order"
+done 3< <(each_task task.md) | sort -t$'\t' -k1,1 -k2,2 | cut -f3 > "$parts/order"
 
 problem() { # <kind> <text>
   printf -- '- %s: %s\n' "$1" "$2" >> "$parts/problems"
@@ -171,14 +171,16 @@ done < "$parts/order"
 
 # Inbox: every unseen line, and the newest seen ones for context.
 inbox_json="" unseen_md=""
-if [ -f "$DATA/inbox.tsv" ]; then
+# Every data root's inbox, merged by time.
+inboxes=(); for r in "${DATA_ROOTS[@]}"; do [ -f "$r/inbox.tsv" ] && inboxes+=("$r/inbox.tsv"); done
+if [ ${#inboxes[@]} -gt 0 ]; then
   while IFS= read -r line || [ -n "$line" ]; do
     [ -n "$line" ] || continue
     split_row "$line"
     if [ "$F5" = 0 ]; then s=false; unseen_md=$unseen_md"- $F1 · $(basename "$F2") · $F4 · $F3"$'\n'; else s=true; fi
     e=$(printf '{"time": %s, "task": %s, "file": %s, "from": %s, "seen": %s}' "$(j "$F1")" "$(j "$F2")" "$(j "$F3")" "$(j "$F4")" "$s")
     inbox_json=${inbox_json:+$inbox_json, }$e
-  done < <(awk -F'\t' '$5!="1" { print; next } { s[++n] = $0 } END { for (i = (n > 20 ? n - 19 : 1); i <= n; i++) print s[i] }' "$DATA/inbox.tsv")
+  done < <(awk -F'\t' '$5!="1" { print; next } { s[++n] = $0 } END { for (i = (n > 20 ? n - 19 : 1); i <= n; i++) print s[i] }' <(sort -m -s -t$'\t' -k1,1 "${inboxes[@]}"))
 fi
 
 no_health='{"verdict": "unknown", "readings": []}'
