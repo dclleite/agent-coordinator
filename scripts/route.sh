@@ -185,9 +185,10 @@ refuse_kind() { # <provider> <accepted> <where>
   has_kind "$kind" "$2" || die 1 "refused: $1 ($kind account) must not run for $3 (accepts: ${2:-nothing})"
 }
 
-# Non-company accounts must also pass the scopes of routed paths and task records below their path.
+# Non-company accounts must also pass the scopes of routed paths and task records below their path,
+# and, anywhere in a data root outside a scope's task folders (messages, config), every scope it holds tasks of.
 check_contained_scopes() {
-  local provider=$1 path=$2 low base scope root records
+  local provider=$1 path=$2 low base scope root records rootp rel
   [ "$(kind_of "$provider")" != company ] || return 0
   low=$(lower "${path%/}")
   while IFS=$'\t' read -r base _ scope; do
@@ -197,12 +198,17 @@ check_contained_scopes() {
     esac
   done <<< "${ROUTES%$'\n'}"
   for root in "${DATA_ROOTS[@]}"; do
+    rootp=$(lower "$(resolve "$root")"); rel=-
+    case "$low/" in "$rootp"/*) rel=${low#"$rootp"} ;; esac
     while IFS= read -r scope; do
       records=$(physical "$root/tasks/$scope")
-      if under "$(lower "$(resolve "$root")")" "$path" ||
+      if under "$rootp" "$path" ||
         under "$(lower "$records")" "$path" || under "$low" "$records"; then
         refuse_kind "$provider" "$(accepts_of "$scope")" "$path, which reaches records of the $scope scope"
       fi
+      case "$rel" in -|/tasks/?*) ;; *)
+        refuse_kind "$provider" "$(accepts_of "$scope")" "$path, inside a data root holding $scope records" ;;
+      esac
     done < <(busy_scopes "$root")
   done
 }
