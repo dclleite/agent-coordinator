@@ -1,4 +1,6 @@
 . "$(dirname "$0")/lib.sh"; mktask; S="$ROOT/scripts"
+# The fixture commits, and a CI runner has no git identity.
+export GIT_AUTHOR_NAME=tester GIT_AUTHOR_EMAIL=tester@example.invalid GIT_COMMITTER_NAME=tester GIT_COMMITTER_EMAIL=tester@example.invalid
 # Fixture: one repository and worktrees that are pushed+clean, dirty, and unpushed.
 # "Pushed" is simulated with a remote-tracking ref, so the test needs no remote.
 X="$_TMPROOT/cl"; mkdir -p "$X/tpl"; export GIT_TEMPLATE_DIR="$X/tpl"
